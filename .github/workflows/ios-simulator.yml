@@ -1,0 +1,49 @@
+name: Son Sigorta iPhone acceptance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: son-sigorta-ios-simulator
+  cancel-in-progress: false
+
+jobs:
+  iphone:
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Inventory Xcode and installed iPhones
+        run: bash release/ios/runner.sh inventory
+      - name: Verify and install Godot 4.7.2 and the UI test tools
+        run: bash release/ios/runner.sh tools
+      - name: Run Godot regressions and prepare local test scenes
+        run: bash release/ios/runner.sh godot
+      - name: Verify XCTest touch input, screenshot capture and PNG export
+        run: bash release/ios/runner.sh probe
+      - name: Build and play the Son Sigorta simulator app
+        env:
+          SON_SIGORTA_APPLE_TEAM_ID: ${{ vars.SON_SIGORTA_APPLE_TEAM_ID || secrets.SON_SIGORTA_APPLE_TEAM_ID }}
+        run: bash release/ios/runner.sh game
+      - name: Retain tool versions, test logs and acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: son-sigorta-ios-evidence-${{ github.run_id }}
+          path: |
+            build/ios-acceptance/evidence/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Retain App Store screenshots
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: son-sigorta-app-store-iphone-${{ github.run_id }}
+          path: build/ios-acceptance/app-store/
+          if-no-files-found: error
+          retention-days: 30

@@ -1,0 +1,88 @@
+# Son Sigorta
+
+Son Sigorta, bir mahallenin elektrik şebekesini yönettiğin dikey ekranlı bir 2D oyundur. Dört mahallelik kampanya Çınar’daki ilk ekmek siparişinden Sanayi Bölgesi’nde Çift Vardiya’ya uzanır. Son final Şebeke Ustası rozetini ve serbest mahalle dönüşünü açar. Oyun Godot 4.7.2 ve GDScript ile geliştirildi. Ayarlardan Türkçe veya İngilizce seçilebilir.
+
+## 1.0.0 RC1
+
+Windows x64 ZIP’ini yeni bir klasöre çıkar ve içindeki `SonSigorta.exe`yi aç. Android release AAB’si yerel doğrulamadan geçti ve upload imzası bekliyor. Pixel 8 APK seti yerel test imzalıdır. 0.5.0’dan kayıt yükseltmesinde aynı debug sertifikasını kullanan QA APK’sı gerekir.
+
+[Windows dağıtım ZIP’i](build/releases/1.0.0-RC1/windows/SonSigorta-1.0.0-RC1-Windows-x64.zip) · [Çıktı listesi](build/releases/1.0.0-RC1/CIKTILAR.md) · [Faz 6 raporu](FAZ6_RAPORU.md) · [iPhone derleme kılavuzu](build/releases/1.0.0-RC1/ios/IOS_DERLEME.md)
+
+Özel GitHub deposundaki iPhone kabulü, Godot 4.7.2 ve Xcode ile elle başlatılabilir. Uygulamanın normal dokunma akışını ve App Store görüntülerini XCTest ile doğrular. [iPhone simülatör kabulü](release/ios/README.md)
+
+## Windows’ta geliştir
+
+Kaynak projeyi açmak için Godot 4.7.2’yi kullan.
+
+```powershell
+$godot = 'C:\Dev\Godot\Godot_v4.7.2-stable_win64_console.exe'
+& $godot --headless --path 'C:\Dev\Son_sigorta' --editor --import
+& $godot --path 'C:\Dev\Son_sigorta'
+```
+
+Alt sıradaki bina kartına dokunarak veya tıklayarak o binanın şalterini aç veya kes. Tek beslemeli mahallede binaya harita üzerinden de müdahale edebilirsin. İkinci hat açılınca haritadaki bina ve A/B yük düğmeleri **Hat planı**nı açar. Vardiyadan çıkmak için **Menü → Kaydet ve ana menüye dön** seçeneğini kullan. **Devam Et**, kayıtlı vardiyayı açar.
+
+## Ses, hareket ve okuma ayarları
+
+**Ayarlar** üzerinden Türkçe veya İngilizce, büyük metin, azaltılmış hareket, ses efektleri ve ortam/makine sesleri ayrı seçilebilir. **Gizlilik** sayfası yerel kayıtların nasıl saklandığını açıklar. Hat planı ve Vardiya Panosu’nda ayarlara girerken vardiya duraklatılmış kalır. Kısa ekranda paneli kaydırabilirsin. Onay ve vazgeçme düğmeleri panelin altında görünür kalır.
+
+Yuvarlak **A** ve kare **B** hatları ayırır. Üçgen uyarının yanında sınır, batarya veya üretim sebebi yazılır. Küçük ekranda şalterleri ve enerjiyi aynı ekranda incelemek için kartları kaydır. Windows’ta **Tab** ile odağı değiştir, **Enter** ile seç ve **Esc** ile geri çık. Android’de sistem geri tuşu açık panelden geri döner.
+
+Bir sonraki iş için gerekli kurulumlara kasa yetmediğinde görev kartı eksik parayı ve erişilebilir ek siparişin ödemesini gösterir. Bu siparişi doğrudan görev kartından veya Atölye’den alabilirsin.
+
+## İlk devir ve batarya
+
+1. Çınar’da fırın hattını aç ve 6 saniyelik ekmek siparişinden 100 para kazan. **Atölye**’de 100 paraya **Jeneratör bobini** al.
+2. Apartman ve tramvay hatlarını açık tut. **Hat denemesi**ni tamamlayıp 100 paraya **Hazırlık tezgâhı** al. **Akşam sözleşmesi**nde fırını erkenden çalıştır ve kalkış için tramvay hattını açık tut. Kaçan vardiyayı **Tekrar dene** ile başlatabilirsin.
+3. **Şebeke devri**ni aç, sonuçları incele ve onayla. Pazar Yeri’nde 2 harcanabilir prestijle batarya planını öğren. İlk ekmek siparişi 200 para verir. Bununla aynı atölyeden fiziksel bataryayı kur.
+4. Bataryayı **Şarj** modunda 24 E’ye kadar doldur. Üç hattı da aç, **Pazarın yoğun saati**ni başlat ve bataryayı **Destek** moduna al. Kalkışta 6 jeneratör gücü ve 3 batarya gücüyle üç hattı 6 saniye boyunca besle. Sonuç ekranından mahalleye dönebilirsin.
+
+## Belediye sözleşmesi ve İskele
+
+1. Pazarın yoğun saati bitince bataryayı yeniden 24 E’ye doldur, **Destek** moduna al ve **Belediye sözleşmesi**ne gir. Belediye trafosu A hattına ek olarak 4 güç taşıyan B hattını açar. A hattı 5 güç taşır.
+2. İlk kalkışta A’ya apartman ve fırını, B’ye tramvayı bağla. İkinci kalkış için A’ya apartman ve tramvayı, B’ye fırını bağla. Planlama boyunca saat ve batarya durur. Her pencereyi **Uygula ve başlat** ile başlat. İki pencereyi karşılayan rota 6 E ile biter.
+3. İkinci devri onayla. İskele’de liman ofisinin şalterini aç ve ilk yük siparişinden **350 para** kazan. Atölyede ikinci trafo planını **3 prestije** öğren ve cihazı **300 paraya** kur. Ek gelir gerektiğinde atölyeden bir yük siparişi daha alabilirsin.
+4. Soğuk depoyu A’ya, vinci B’ye bağla ve iki şalteri açık tut. **Soğuk zincir yüklemesi**nde kaldırma boyunca ikisini birlikte besle. Sonuçtan İskele’ye dönebilirsin.
+
+Faz 1 ve Faz 2 kayıtları açıldığında kayıt sürüm 3’e yükseltilir. Önceden tamamlanan Pazar yoğun saati belediye sözleşmesini, tamamlanan soğuk zincir yüklemesi Son Feribot’u açar.
+
+## Son Feribot, Sanayi ve serbest dönüş
+
+1. İskele’de 200 paraya fiziksel bataryayı kur. Pazar’dan öğrendiğin planla kurabilirsin. Bataryayı 24 E’ye kadar doldur ve **Destek** moduna al.
+2. **Son Feribot** tekliflerinden vinç işi veya buz ikmalini seç. Feribotla birlikte vinç **24 E**, buz ikmali **20 E** harcar. İki yan işi birden almak **32 E** gerektirir. Seçimi **Uygula ve başlat** ile devreye al.
+3. Üçüncü devirle Sanayi’ye geç. Isıl fırının şalterini aç ve ilk siparişten **550 para** kazan. Atölyede **4 prestije** Vardiya Panosu planını öğren. Fiziksel pano **50**, trafo **300**, batarya **200** para tutar. Ek para gerektiğinde atölyeden parça siparişi alabilirsin.
+4. **Üretim denemesi**ni panodan başlat. Ardından bataryayı şarj edip **Destek** moduna al ve **Çift Vardiya**yı aç. İki makineyi 0’da başlatmak **4 saniye ve 12 E**, ikinci makineyi 2. saniyeye almak **6 saniye ve 6 E** gerektirir. Her makine 4 saniye kesintisiz çalışmalıdır.
+5. Finalden **Sanayi’de devam et** veya **Mahalle seç** eylemini kullan. Kampanya ekranına daha sonra **Menü → Kampanya** yoluyla dönebilirsin. Bir vardiya sürerken mahalle değiştirmek için vardiyanın bitmesini bekle.
+
+## Doğrulama ve paket alma
+
+Test ve paket alma komutları proje kökünden çalışır.
+
+```powershell
+$godot = 'C:\Dev\Godot\Godot_v4.7.2-stable_win64_console.exe'
+& $godot --headless --path . --script res://tests/phase1.gd
+& $godot --headless --path . --script res://tests/phase2.gd
+& $godot --headless --path . --script res://tests/phase3.gd
+& $godot --headless --fixed-fps 60 --path . --script res://tests/campaign_ui.gd
+& $godot --headless --fixed-fps 60 --path . --script res://tests/phase4.gd
+& $godot --headless --fixed-fps 60 --path . --script res://tests/phase5.gd
+$release = 'build/releases/1.0.0-RC1'
+New-Item -ItemType Directory -Force -Path "$release/windows", "$release/android" | Out-Null
+& $godot --headless --path . --export-release 'Windows RC1' "$release/windows/SonSigorta.exe"
+& $godot --headless --path . --export-debug 'Android QA RC1' "$release/android/SonSigorta-1.0.0-RC1-QA-debug.apk"
+& $godot --headless --path . --export-release 'Android Release RC1' "$release/android/SonSigorta-1.0.0-RC1-unsigned.aab"
+```
+
+Godot 4.7.2 dışa aktarma şablonlarını kur. Android için editöre JDK 17 ve SDK yolunu göster. Release AAB, Godot’un **Install Android Build Template** komutuyla kurulan Gradle şablonunu, Android API 36, Build Tools 36.1.0 ve NDK 29.0.14206865’i kullanır. ZIP şablonunu elle açarsan editörün Android kaynaklarına içe aktarma yan dosyaları yazmaması için `android/.gdignore` dosyasını oluştur. QA APK’sını yerel debug anahtarı imzalar. [Android dışa aktarma kılavuzu](https://docs.godotengine.org/en/4.7/tutorials/export/exporting_for_android.html) · [AAB doğrulaması ve imza](build/releases/1.0.0-RC1/android/ANDROID_DOGRULAMA.md)
+
+Simülasyon testleri geçici kayıt diziniyle çalışır. Masaüstünde izole bir profil açmak için `SON_SIGORTA_TEST_SAVE_DIR` ortam değişkenini boş bir mutlak dizine ayarla. Normal kayıt Godot’un `user://` dizinindeki iki V3 yuvasını kullanır. Android 1.0.0 sürüm kodu 6 ve paket kimliği `com.sonsigorta.game` ile mevcut V3 biçimini okur.
+
+Mahalleler, işler, ekipmanlar ve fiyatlar [data/grid.json](data/grid.json) dosyasında, TR/EN metinleri [data/strings.json](data/strings.json) dosyasındadır. [Faz 5 raporu](FAZ5_RAPORU.md) · [Faz 4 raporu](FAZ4_RAPORU.md) · [Faz 3 raporu](FAZ3_RAPORU.md) · [Faz 2 teslimi](FAZ2_RAPORU.md) · [Faz 1 teslimi](FAZ1_RAPORU.md) · [Yol haritası](ROADMAP.md)
+
+## Oyuncu testi
+
+Oyuncu arşivini çıkar ve **BASLA.txt** dosyasını aç. Windows EXE, Android APK ve doldurulabilir form arşivde. Gözlemci protokolü, kısa görevler ve fiziksel cihaz kartı ayrı tutuluyor. Tamamlanan formlar ve gözlem notları `playtest/sonuclar` klasörüne konur. [Oyuncu arşivi](build/playtest/SonSigorta-Faz5-Oyuncu-Testi.zip) · [Gözlemci protokolü](playtest/GOZLEMCI.md) · [Hazır kayıt görevleri](playtest/KISA_GOREVLER.md) · [Sonuç klasörü](playtest/sonuclar/README.md)
+
+## Varlıklar ve lisans
+
+Mahalle çizimleri, simgeler ve sesler proje için üretildi. Arayüz, Godot ile gelen yazı tiplerini kullanır. Godot motoru MIT lisanslıdır. Gömülü yazı tiplerinin ve motorun diğer bileşenlerinin lisansları 4.7.2 sürümünün bildirimindedir. [Varlık kaydı](art/ASSETS.md) · [Godot lisansı](https://godotengine.org/license/) · [Godot 4.7.2 lisans bildirimleri](LICENSES/GODOT_COPYRIGHT.txt)

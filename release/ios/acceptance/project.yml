@@ -1,0 +1,37 @@
+name: SonSigortaAcceptance
+options:
+  deploymentTarget:
+    iOS: '15.0'
+settings:
+  base:
+    SWIFT_VERSION: '5.0'
+    TARGETED_DEVICE_FAMILY: 1
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  AcceptanceHost:
+    type: application
+    platform: iOS
+    sources: [Host.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sonsigorta.game.acceptancehost
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+  AcceptanceUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [AcceptanceTests.swift]
+    dependencies:
+      - target: AcceptanceHost
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sonsigorta.game.acceptanceuitests
+        TEST_TARGET_NAME: AcceptanceHost
+schemes:
+  Acceptance:
+    build:
+      targets:
+        AcceptanceHost: all
+        AcceptanceUITests: [test]
+    test:
+      config: Debug
+      targets: [AcceptanceUITests]

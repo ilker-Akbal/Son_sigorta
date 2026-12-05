@@ -1,0 +1,255 @@
+{
+  "first_district": "cinar",
+  "campaign": ["cinar", "market", "pier", "industry"],
+  "line_order": ["apartment", "bakery", "tram"],
+  "dispatch_order": ["apartment", "tram", "bakery"],
+  "lines": {
+    "apartment": {"name": "apartment", "power": 2, "steady": true, "enabled": true},
+    "bakery": {"name": "bakery", "power": 3, "steady": false, "enabled": false},
+    "tram": {"name": "tram", "power": 4, "steady": false, "enabled": false},
+    "cold_storage": {"name": "cold_storage", "power": 3, "steady": true, "enabled": true},
+    "dock_office": {"name": "dock_office", "power": 2, "steady": false, "enabled": false},
+    "crane": {"name": "crane", "power": 3, "steady": false, "enabled": false},
+    "works_office": {"name": "works_office", "short": "works_office_short", "power": 2, "steady": true, "enabled": true},
+    "heat_oven": {"name": "heat_oven", "power": 3, "steady": false, "enabled": false},
+    "press": {"name": "press", "power": 3, "steady": false, "enabled": false},
+    "service_pump": {"name": "service_pump", "short": "service_pump_short", "power": 1, "steady": false, "enabled": false}
+  },
+  "upgrades": {
+    "generator": {"name": "generator_upgrade", "description": "generator_effect", "cost": 100, "generation": 1},
+    "rack": {"name": "rack_upgrade", "description": "rack_effect", "cost": 100, "requires": {"cinar": ["generator"]}, "work_reduction": {"bake": 5}},
+    "office_tools": {"name": "office_upgrade", "description": "office_effect", "cost": 120, "work_reduction": {"manifest": 3}}
+  },
+  "battery": {
+    "plan_cost": 2,
+    "install_cost": 200,
+    "capacity": 24,
+    "max_charge": 3,
+    "max_discharge": 3
+  },
+  "transformer": {"plan_cost": 3, "install_cost": 300},
+  "board": {"plan_cost": 4, "install_cost": 50},
+  "districts": {
+    "cinar": {
+      "name": "cinar",
+      "subtitle": "cinar_subtitle",
+      "generation": 5,
+      "final": "evening",
+      "return_setup": {"upgrades": ["generator", "rack"]},
+      "upgrades": ["generator", "rack"],
+      "milestones": [
+        {"job": "starter"},
+        {"job": "line_trial", "upgrades": ["generator"]},
+        {"job": "evening", "upgrades": ["generator", "rack"]}
+      ],
+      "side_job": "bread",
+      "transfer": {"district": "market", "award": 2}
+    },
+    "market": {
+      "name": "market",
+      "subtitle": "market_subtitle",
+      "generation": 6,
+      "final": "market_advanced",
+      "return_setup": {"battery": true, "transformer": "municipal"},
+      "upgrades": ["rack"],
+      "battery": true,
+      "network": {"A": 5, "B": 4, "owner": "municipal"},
+      "milestones": [
+        {"job": "starter"},
+        {"job": "market_peak", "battery": true},
+        {"job": "market_advanced", "battery": true}
+      ],
+      "side_job": "bread",
+      "transfer": {"district": "pier", "award": 3, "local_equipment": "municipal_reset"}
+    },
+    "pier": {
+      "name": "pier",
+      "subtitle": "pier_subtitle",
+      "generation": 6,
+      "final": "last_ferry",
+      "buildings": ["cold_storage", "dock_office", "crane"],
+      "dispatch_order": ["cold_storage", "crane", "dock_office"],
+      "upgrades": ["office_tools"],
+      "battery": true,
+      "network": {"A": 5, "B": 4, "owner": "personal"},
+      "milestones": [
+        {"job": "pier_starter"},
+        {"job": "pier_lift", "transformer": true},
+        {"job": "last_ferry", "transformer": true, "battery": true}
+      ],
+      "side_job": "pier_extra",
+      "transfer": {"district": "industry", "award": 4, "local_equipment": "pier_reset"}
+    },
+    "industry": {
+      "name": "industry",
+      "subtitle": "industry_subtitle",
+      "generation": 6,
+      "final": "double_shift",
+      "buildings": ["works_office", "heat_oven", "press", "service_pump"],
+      "dispatch_order": ["works_office", "service_pump", "heat_oven", "press"],
+      "upgrades": [],
+      "battery": true,
+      "board": true,
+      "network": {"A": 5, "B": 4, "owner": "personal"},
+      "milestones": [
+        {"job": "industry_starter"},
+        {"job": "training_shift", "transformer": true, "battery": true, "board": true},
+        {"job": "double_shift", "transformer": true, "battery": true, "board": true}
+      ],
+      "side_job": "industry_extra"
+    }
+  },
+  "jobs": {
+    "starter": {
+      "name": "starter",
+      "hint": "starter_hint",
+      "base_pay": 100,
+      "loads": {"bakery": {"until_goal": "bake"}},
+      "goals": [{"id": "bake", "lines": ["bakery"], "ticks": 6}]
+    },
+    "bread": {
+      "name": "bread",
+      "hint": "starter_hint",
+      "base_pay": 100,
+      "loads": {"bakery": {"until_goal": "bake"}},
+      "goals": [{"id": "bake", "lines": ["bakery"], "ticks": 8, "upgrade": "bake"}]
+    },
+    "line_trial": {
+      "name": "line_trial",
+      "hint": "line_trial_hint",
+      "base_pay": 100,
+      "deadline": 12,
+      "loads": {"tram": {"start": 5, "end": 12}},
+      "goals": [{"id": "trial", "lines": ["apartment", "tram"], "ticks": 5, "consecutive": true}]
+    },
+    "evening": {
+      "name": "evening",
+      "hint": "evening_hint",
+      "base_pay": 160,
+      "deadline": 25,
+      "loads": {"bakery": {"until_goal": "bake"}, "tram": {"start": 11, "end": 19}},
+      "goals": [
+        {"id": "bake", "lines": ["bakery"], "ticks": 14, "upgrade": "bake"},
+        {"id": "departure", "lines": ["tram"], "ticks": 7}
+      ]
+    },
+    "market_peak": {
+      "name": "market_peak",
+      "hint": "market_peak_hint",
+      "base_pay": 150,
+      "deadline": 20,
+      "loads": {"bakery": {}, "tram": {"start": 12, "end": 20}},
+      "goals": [{"id": "overlap", "lines": ["apartment", "bakery", "tram"], "ticks": 6, "consecutive": true, "battery": true}],
+      "result": "market_result"
+    },
+    "market_advanced": {
+      "name": "market_advanced",
+      "hint": "market_advanced_hint",
+      "base_pay": 180,
+      "loads": {},
+      "loan_transformer": true,
+      "windows": [
+        {"ticks": 3, "loads": {"apartment": 2, "bakery": 3, "tram": 4}},
+        {"ticks": 3, "loads": {"apartment": 2, "bakery": 4, "tram": 3}}
+      ],
+      "goals": [{"id": "overlap", "lines": ["apartment", "bakery", "tram"], "ticks": 6}]
+    },
+    "pier_starter": {
+      "name": "pier_starter",
+      "hint": "pier_starter_hint",
+      "base_pay": 100,
+      "loads": {"dock_office": {"until_goal": "manifest"}},
+      "goals": [{"id": "manifest", "lines": ["dock_office"], "ticks": 6}],
+      "result": "pier_payment"
+    },
+    "pier_extra": {
+      "name": "pier_extra",
+      "hint": "pier_starter_hint",
+      "base_pay": 100,
+      "loads": {"dock_office": {"until_goal": "manifest"}},
+      "goals": [{"id": "manifest", "lines": ["dock_office"], "ticks": 8, "upgrade": "manifest"}]
+    },
+    "pier_lift": {
+      "name": "pier_lift",
+      "hint": "pier_lift_hint",
+      "base_pay": 160,
+      "deadline": 13,
+      "timed_load": "crane",
+      "loads": {"crane": {"start": 6, "end": 13}},
+      "goals": [{"id": "lift", "lines": ["cold_storage", "crane"], "ticks": 4, "consecutive": true}],
+      "result": "pier_result"
+    },
+    "last_ferry": {
+      "name": "last_ferry",
+      "hint": "last_ferry_hint",
+      "base_pay": 200,
+      "loads": {},
+      "goals": [],
+      "result": "ferry_result",
+      "program": {
+        "kind": "ferry",
+        "deadline": 12,
+        "routes": {"dock_office": "A", "cold_storage": "B", "crane": "A"},
+        "base": {"dock_office": 2, "cold_storage": 4},
+        "tasks": [
+          {"id": "ferry_crane", "building": "crane", "power": 3, "seconds": 4, "start": 0, "bonus": 80},
+          {"id": "ferry_ice", "building": "crane", "power": 2, "seconds": 4, "start": 4, "bonus": 50},
+          {"id": "ferry_depart", "building": "crane", "power": 3, "seconds": 4, "start": 8}
+        ]
+      }
+    },
+    "industry_starter": {
+      "name": "industry_starter",
+      "hint": "industry_starter_hint",
+      "base_pay": 100,
+      "loads": {"heat_oven": {"until_goal": "heat_batch"}},
+      "goals": [{"id": "heat_batch", "lines": ["heat_oven"], "ticks": 6}],
+      "result": "industry_payment"
+    },
+    "industry_extra": {
+      "name": "industry_extra",
+      "hint": "industry_starter_hint",
+      "base_pay": 100,
+      "loads": {"heat_oven": {"until_goal": "heat_batch"}},
+      "goals": [{"id": "heat_batch", "lines": ["heat_oven"], "ticks": 6}]
+    },
+    "training_shift": {
+      "name": "training_shift",
+      "hint": "training_shift_hint",
+      "base_pay": 80,
+      "loads": {},
+      "goals": [],
+      "program": {
+        "kind": "production",
+        "deadline": 8,
+        "starts": [0, 2, 4],
+        "routes": {"works_office": "A", "service_pump": "B", "heat_oven": "A", "press": "B"},
+        "base": {"works_office": 2, "service_pump": 1},
+        "tasks": [
+          {"id": "heat_oven", "building": "heat_oven", "power": 3, "seconds": 2, "start": 0},
+          {"id": "press", "building": "press", "power": 3, "seconds": 2, "start": 2}
+        ]
+      }
+    },
+    "double_shift": {
+      "name": "double_shift",
+      "hint": "double_shift_hint",
+      "base_pay": 200,
+      "loads": {},
+      "goals": [],
+      "result": "campaign_result",
+      "program": {
+        "kind": "production",
+        "deadline": 6,
+        "starts": [0, 2, 4],
+        "routes": {"works_office": "A", "service_pump": "B", "heat_oven": "A", "press": "B"},
+        "base": {"works_office": 2, "service_pump": 1},
+        "tasks": [
+          {"id": "heat_oven", "building": "heat_oven", "power": 3, "seconds": 4, "start": 0},
+          {"id": "press", "building": "press", "power": 3, "seconds": 4, "start": 2}
+        ]
+      }
+    }
+  }
+}
+
