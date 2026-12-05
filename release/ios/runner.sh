@@ -89,8 +89,9 @@ regressions() {
 boot_phone() {
     local phone="$1"
     xcrun simctl bootstatus "$phone" -b
-    xcrun simctl status_bar "$phone" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
-        --cellularMode active --cellularBars 4 --batteryState unplugged --batteryLevel 100
+    if ! xcrun simctl status_bar "$phone" override --time 9:41 --batteryLevel 100; then
+        printf '%s\n' 'Simulator status bar override was unavailable. Continuing with the device status bar.'
+    fi
 }
 
 ui_test() {
@@ -120,7 +121,6 @@ pngs() {
 probe() {
     local label model phone runtime width height project xctestrun
     IFS=$'\t' read -r label model phone runtime width height < "$devices"
-    boot_phone "$phone"
     mkdir -p "$harness"
     cp "$root/release/ios/acceptance/"* "$harness/"
     (cd "$harness" && "$tools/xcodegen/bin/xcodegen" generate)
@@ -132,6 +132,7 @@ probe() {
     xctestrun="$(find "$harness/DerivedData/Build/Products" -maxdepth 1 -name '*.xctestrun' -print)"
     test -f "$xctestrun"
     printf '%s\n' "$xctestrun" > "$scratch/xctestrun.txt"
+    boot_phone "$phone" 2>&1 | tee "$evidence/$label-boot.log"
     ui_test "$phone" "$label" testHarnessProbe
     pngs "$label" testHarnessProbe "$width" "$height" "$evidence/preflight" probe-touch
 }
