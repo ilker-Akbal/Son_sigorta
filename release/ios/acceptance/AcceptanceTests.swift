@@ -111,8 +111,8 @@ final class AcceptanceTests: XCTestCase {
         try screen.tap("Yeni Oyun")
         try powerBakery(screen, title: "Çınar Mahallesi", bakery: "Fırın 3")
         let active = try screen.wait("bread in progress", for: 6) { (1...5).contains($0.breadProgress ?? 0) }
-        keep(active, as: "tr-01-cinar")
         try screen.tap("Menü", from: active, in: 0...0.25)
+        keep(active, as: "tr-01-cinar")
         keep(try screen.waitFor("Vardiya duraklatıldı"), as: "active-paused-tr")
         try screen.tap("Kaydet ve ana menüye dön", exact: false)
         _ = try screen.waitFor("Devam Et")
@@ -125,9 +125,8 @@ final class AcceptanceTests: XCTestCase {
         try screen.tap("Devam Et")
         let resumed = try screen.wait("active bread restored", for: 5) { (1...5).contains($0.breadProgress ?? 0) }
         let progress = try XCTUnwrap(resumed.breadProgress)
-        if let value = ProcessInfo.processInfo.environment["SON_SIGORTA_SAVED_PROGRESS"], let saved = Int(value) {
-            XCTAssertGreaterThanOrEqual(progress, saved)
-        }
+        let saved = try XCTUnwrap(Int(ProcessInfo.processInfo.environment["SON_SIGORTA_SAVED_PROGRESS"] ?? ""))
+        XCTAssertGreaterThanOrEqual(progress, saved)
         keep(resumed, as: "resumed-active-tr")
         print("Son Sigorta resumed bread progress: \(progress)/6")
         let paid = try screen.wait("100 funds in the wallet", for: 12) { $0.find("100", in: 0...0.25) != nil }

@@ -41,7 +41,7 @@ fetch() {
 }
 
 install_tools() {
-    local engine templates xcodegen base installed library entry architecture
+    local engine templates xcodegen base installed library entry architecture slices
     base="https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable"
     engine=Godot_v4.7.2-stable_macos.universal.zip
     templates=Godot_v4.7.2-stable_export_templates.tpz
@@ -67,8 +67,9 @@ install_tools() {
                 exit 1
             fi
             unzip -p "$installed/ios.zip" "$entry" > "$tools/$library.a"
-            printf '%s %s\n' "$entry" "$(xcrun lipo -archs "$tools/$library.a")"
-            xcrun lipo -verify_arch "$architecture" "$tools/$library.a"
+            slices="$(xcrun lipo -archs "$tools/$library.a")"
+            printf '%s %s\n' "$entry" "$slices"
+            [[ " $slices " == *" $architecture "* ]]
             rm -- "$tools/$library.a"
         done
     } | tee "$evidence/godot-and-template.txt"
@@ -77,6 +78,7 @@ install_tools() {
 regressions() {
     local test
     "$godot" --headless --path "$root" --editor --import --quit 2>&1 | tee "$evidence/import.log"
+    "$godot" --headless --path "$root" --check-only --script res://release/ios/check_save.gd
     for test in phase1 phase2 phase3 phase4 phase5; do
         "$godot" --headless --fixed-fps 60 --path "$root" --script "res://tests/$test.gd" 2>&1 | tee "$evidence/$test.log"
     done
