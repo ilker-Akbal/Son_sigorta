@@ -155,9 +155,15 @@ import sys
 test_config = Path(sys.argv[1])
 record = next(json.loads(line) for line in Path(sys.argv[2]).read_text().splitlines() if line.startswith("{"))
 contents = plistlib.loads(test_config.read_bytes())
-for config in contents["TestConfigurations"]:
-    for target in config["TestTargets"]:
-        target.setdefault("EnvironmentVariables", {})["SON_SIGORTA_SAVED_PROGRESS"] = str(record["bread_progress"])
+if "TestConfigurations" in contents:
+    targets = [target for config in contents["TestConfigurations"] for target in config["TestTargets"]]
+else:
+    # Xcode uses the top-level target layout when the scheme has no test plan.
+    targets = [target for target in contents.values() if isinstance(target, dict) and "TestBundlePath" in target]
+if not targets:
+    raise SystemExit("No test targets found in the generated .xctestrun file")
+for target in targets:
+    target.setdefault("EnvironmentVariables", {})["SON_SIGORTA_SAVED_PROGRESS"] = str(record["bread_progress"])
 with test_config.open("wb") as stream:
     plistlib.dump(contents, stream)
 PY
