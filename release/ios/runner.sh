@@ -88,7 +88,7 @@ regressions() {
 
 boot_phone() {
     local phone="$1"
-    xcrun simctl bootstatus "$phone" -b
+    python3 "$support" boot "$phone"
     if ! xcrun simctl status_bar "$phone" override --time 9:41 --batteryLevel 100; then
         printf '%s\n' 'Simulator status bar override was unavailable. Continuing with the device status bar.'
     fi
@@ -103,6 +103,7 @@ ui_test() {
         "-only-testing:AcceptanceUITests/AcceptanceTests/$method" \
         -resultBundlePath "$result" 2>&1 | tee "$evidence/$label-$method.log"; then
         if [[ -d "$result" ]]; then
+            ditto -c -k --keepParent "$result" "$evidence/$label-$method-failed.xcresult.zip" || true
             xcrun xcresulttool export attachments --path "$result" \
                 --output-path "$evidence/$label-$method-failed-attachments" || true
         fi

@@ -36,6 +36,16 @@ def choose_devices(inventory_path, sdk):
             print(label, model, udid, ".".join(map(str, version)), width, height, sep="\t")
 
 
+def boot_simulator(udid):
+    # A stuck first boot must not consume the entire acceptance job.
+    try:
+        subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=300)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(
+            f"::error::iPhone simulator boot exceeded 300 seconds (device {udid})."
+        ) from None
+
+
 def save_directory(container):
     container = container.resolve(strict=True)
     slots = [path.resolve() for path in container.rglob("slot-?.save")]
@@ -90,6 +100,8 @@ def main():
     devices = commands.add_parser("devices")
     devices.add_argument("inventory", type=Path)
     devices.add_argument("sdk")
+    boot = commands.add_parser("boot")
+    boot.add_argument("udid")
     locate = commands.add_parser("save-directory")
     locate.add_argument("container", type=Path)
     fixtures = commands.add_parser("fixture")
@@ -106,6 +118,8 @@ def main():
     match args.command:
         case "devices":
             choose_devices(args.inventory, args.sdk)
+        case "boot":
+            boot_simulator(args.udid)
         case "save-directory":
             print(save_directory(args.container))
         case "fixture":
