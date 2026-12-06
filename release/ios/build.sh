@@ -54,6 +54,7 @@ test -d "$project"
 bundle_id="com.sonsigorta.game"
 
 if [[ "$mode" != archive ]]; then
+    python3 "$root/release/ios/simulator_engine.py" "$xcode_dir" "${SON_SIGORTA_SIM_ENGINE_CACHE:-$stage/simulator-libs}"
     xcodebuild -project "$project" -scheme SonSigorta -configuration Release \
         -sdk iphonesimulator -destination "id=$device" -derivedDataPath "$xcode_dir/DerivedData" \
         ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
