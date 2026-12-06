@@ -146,10 +146,10 @@ final class AcceptanceTests: XCTestCase {
     @MainActor
     func testPreparedMarket() throws {
         let screen = try prepared()
-        try routeMarket(screen, plan: "Hat planı", bakery: "Fırın 4", tram: "Tramvay 3")
+        try selectFeeder("B", for: "Fırın 4", on: screen)
+        try selectFeeder("A", for: "Tramvay 3", on: screen)
         keep(try screen.waitFor("Öngörü 9/9 güç beslenir", exact: false), as: "tr-02-market")
         try english(screen)
-        try routeMarket(screen, plan: "Feeder plan", bakery: "Bakery 4", tram: "Tram 3")
         keep(try screen.waitFor("Forecast 9/9 power supplied", exact: false), as: "en-02-market")
         try screen.tap("Settings")
         try screen.tap("Large text Off", exact: false)
@@ -213,14 +213,17 @@ final class AcceptanceTests: XCTestCase {
     }
 
     @MainActor
-    private func routeMarket(_ screen: GameScreen, plan: String, bakery: String, tram: String) throws {
-        _ = try screen.waitFor(plan)
-        let bakeryRow = try screen.waitFor(bakery, in: 0.43...0.92, exact: false)
-        let bakeryY = try XCTUnwrap(bakeryRow.find(bakery, in: 0.43...0.92, exact: false)).y
-        screen.tap(x: 0.85, y: bakeryY + 0.024)
-        let tramRow = try screen.waitFor(tram, in: 0.52...0.94, exact: false)
-        let tramY = try XCTUnwrap(tramRow.find(tram, in: 0.52...0.94, exact: false)).y
-        screen.tap(x: 0.72, y: tramY + 0.024)
+    private func selectFeeder(_ feeder: String, for building: String, on screen: GameScreen) throws {
+        let frame = try screen.waitFor(building, in: 0.43...0.94)
+        let title = try XCTUnwrap(frame.find(building, in: 0.43...0.94))
+        // The label and both feeder controls share one card. Use the closest
+        // matching button to the exact card title, excluding the demand summary.
+        let candidates = frame.words.filter { word in
+            Frame.key(word.text) == Frame.key(feeder) && word.x > 0.6 && abs(word.y - title.y) < 0.045
+        }
+        let button = try XCTUnwrap(candidates.min { abs($0.y - title.y) < abs($1.y - title.y) },
+                                   "Missing feeder \(feeder) on the \(building) card")
+        screen.tap(x: button.x, y: button.y)
     }
 
     @MainActor

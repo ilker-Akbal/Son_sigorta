@@ -34,4 +34,5 @@ schemes:
         AcceptanceUITests: [test]
     test:
       config: Debug
+      debugEnabled: false
       targets: [AcceptanceUITests]

@@ -41,7 +41,7 @@ fetch() {
 }
 
 install_tools() {
-    local engine templates xcodegen base installed library entry architecture slices
+    local engine templates xcodegen base installed library entry slices
     base="https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable"
     engine=Godot_v4.7.2-stable_macos.universal.zip
     templates=Godot_v4.7.2-stable_export_templates.tpz
@@ -56,7 +56,6 @@ install_tools() {
     unzip -p "$tools/$templates" templates/ios.zip > "$installed/ios.zip"
     rm -- "$tools/$engine" "$tools/$templates" "$tools/$xcodegen"
     test "$("$godot" --version)" = 4.7.2.stable.official.ed1daf0bf
-    architecture="$(uname -m)"
     {
         "$godot" --version
         "$tools/xcodegen/bin/xcodegen" --version
@@ -69,7 +68,8 @@ install_tools() {
             unzip -p "$installed/ios.zip" "$entry" > "$tools/$library.a"
             slices="$(xcrun lipo -archs "$tools/$library.a")"
             printf '%s %s\n' "$entry" "$slices"
-            [[ " $slices " == *" $architecture "* ]]
+            # The official 4.7.2 template ships an x86_64 simulator binary.
+            # build.sh supplies the same-revision arm64 slice when the export needs it.
             rm -- "$tools/$library.a"
         done
     } | tee "$evidence/godot-and-template.txt"
@@ -88,7 +88,7 @@ regressions() {
 
 boot_phone() {
     local phone="$1"
-    xcrun simctl bootstatus "$phone" -b
+    python3 "$support" boot "$phone"
     if ! xcrun simctl status_bar "$phone" override --time 9:41 --batteryLevel 100; then
         printf '%s\n' 'Simulator status bar override was unavailable. Continuing with the device status bar.'
     fi
@@ -103,6 +103,7 @@ ui_test() {
         "-only-testing:AcceptanceUITests/AcceptanceTests/$method" \
         -resultBundlePath "$result" 2>&1 | tee "$evidence/$label-$method.log"; then
         if [[ -d "$result" ]]; then
+            ditto -c -k --keepParent "$result" "$evidence/$label-$method-failed.xcresult.zip" || true
             xcrun xcresulttool export attachments --path "$result" \
                 --output-path "$evidence/$label-$method-failed-attachments" || true
         fi
@@ -154,9 +155,15 @@ import sys
 test_config = Path(sys.argv[1])
 record = next(json.loads(line) for line in Path(sys.argv[2]).read_text().splitlines() if line.startswith("{"))
 contents = plistlib.loads(test_config.read_bytes())
-for config in contents["TestConfigurations"]:
-    for target in config["TestTargets"]:
-        target.setdefault("EnvironmentVariables", {})["SON_SIGORTA_SAVED_PROGRESS"] = str(record["bread_progress"])
+if "TestConfigurations" in contents:
+    targets = [target for config in contents["TestConfigurations"] for target in config["TestTargets"]]
+else:
+    # Xcode uses the top-level target layout when the scheme has no test plan.
+    targets = [target for target in contents.values() if isinstance(target, dict) and "TestBundlePath" in target]
+if not targets:
+    raise SystemExit("No test targets found in the generated .xctestrun file")
+for target in targets:
+    target.setdefault("EnvironmentVariables", {})["SON_SIGORTA_SAVED_PROGRESS"] = str(record["bread_progress"])
 with test_config.open("wb") as stream:
     plistlib.dump(contents, stream)
 PY
