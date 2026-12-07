@@ -19,6 +19,7 @@ var _launching := ""
 
 func _ready() -> void:
 	provider = _make_provider()
+	provider.installation = session.game.state.shop.installation
 	add_child(provider)
 	provider.store_event.connect(_on_store_event)
 	var kinds := {}
@@ -55,9 +56,12 @@ func buy(sku: String) -> void:
 		return
 	var state := session.game.state.duplicate(true)
 	var id := _uuid()
+	if state.shop.installation.is_empty():
+		state.shop.installation = _uuid()
 	state.shop.intents[id] = {"sku": sku, "ward": district if Ledger.products[sku].has("credits") else ""}
 	if not _write(state):
 		return
+	provider.installation = state.shop.installation
 	_launching = id
 	status = "waiting"
 	changed.emit()
@@ -86,7 +90,7 @@ func _on_store_event(event: Dictionary) -> void:
 			if status == "offline":
 				prices.clear()
 			var id: String = event.get("intent", "")
-			if not id.is_empty() and status in ["cancelled", "failed", "blocked"]:
+			if not id.is_empty() and status in ["cancelled", "blocked"]:
 				var state := session.game.state.duplicate(true)
 				if state.shop.intents.erase(id) and not _write(state):
 					return
@@ -125,10 +129,12 @@ func _receive(event: Dictionary) -> void:
 		if intent.is_empty() or intent.ward.is_empty():
 			status = "unmatched"
 			return
-		book.owed[intent.ward] = book.owed.get(intent.ward, 0) + int(item.credits)
-		Ledger.settle_owed(state)
+		book.owed[key] = intent.ward
 	var revoked: bool = previous.get("revoked", false) or event.revoked
 	book.receipts[key] = {"sku": sku, "market": provider.market, "revoked": revoked, "present": not revoked}
+	if revoked:
+		book.owed.erase(key)
+	Ledger.settle_owed(state)
 	book.intents.erase(intent_id)
 	if book.selected == sku and not Ledger.owns(book, sku):
 		book.selected = ""
@@ -152,11 +158,15 @@ func _reconcile(ids: Array) -> void:
 			row.present = false
 	if not Ledger.owns(state.shop, state.shop.selected):
 		state.shop.selected = ""
-	if _write(state):
+	if state == session.game.state or _write(state):
 		status = "restored"
 
 
 func _write(state: Dictionary) -> bool:
+	if session.store.damaged:
+		status = "save_failed"
+		changed.emit()
+		return false
 	if state != session.game.state:
 		session.save_error = session.store.commit(state)
 		if session.save_error == OK:

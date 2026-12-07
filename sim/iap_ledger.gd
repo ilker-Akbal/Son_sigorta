@@ -5,7 +5,7 @@ static var products: Dictionary = JSON.parse_string(FileAccess.get_file_as_strin
 
 
 static func empty() -> Dictionary:
-	return {"version": 1, "intents": {}, "receipts": {}, "owed": {}, "selected": ""}
+	return {"version": 1, "installation": "", "intents": {}, "receipts": {}, "owed": {}, "selected": ""}
 
 
 static func owns(book: Dictionary, sku: String) -> bool:
@@ -17,6 +17,8 @@ static func owns(book: Dictionary, sku: String) -> bool:
 
 static func valid(book: Variant, districts: Dictionary) -> bool:
 	if not book is Dictionary or book.get("version") != 1 or not book.get("selected") is String:
+		return false
+	if not book.get("installation") is String or not book.installation.length() in [0, 36]:
 		return false
 	for key in ["intents", "receipts", "owed"]:
 		if not book.get(key) is Dictionary:
@@ -31,10 +33,13 @@ static func valid(book: Variant, districts: Dictionary) -> bool:
 		var row: Variant = book.receipts[id]
 		if not id is String or id.length() != 64 or not id.is_valid_hex_number(false) or not row is Dictionary:
 			return false
-		if not products.has(row.get("sku")) or not row.get("revoked") is bool or not row.get("present") is bool or not row.get("market") in ["ios", "android", "test"]:
+		if not products.has(row.get("sku")) or not row.get("revoked") is bool or not row.get("present") is bool:
 			return false
-	for district in book.owed:
-		if not districts.has(district) or not book.owed[district] is int or book.owed[district] <= 0:
+		if not row.get("market") in ["ios", "android"] and not (OS.has_feature("editor") and row.get("market") == "test"):
+			return false
+	for key in book.owed:
+		var receipt: Dictionary = book.receipts.get(key, {})
+		if not districts.has(book.owed[key]) or receipt.is_empty() or receipt.revoked or not products[receipt.sku].has("credits"):
 			return false
 	return book.selected == "" or (products.get(book.selected, {}).has("theme") and owns(book, book.selected))
 
@@ -42,8 +47,9 @@ static func valid(book: Variant, districts: Dictionary) -> bool:
 static func settle_owed(state: Dictionary) -> void:
 	if state.profile.completed.is_empty():
 		return
-	for district in state.shop.owed.keys():
+	for key in state.shop.owed.keys():
+		var district: String = state.shop.owed[key]
 		var wallet: Dictionary = state.ward if state.ward.get("id") == district else state.saved_wards.get(district, {})
 		if not wallet.is_empty():
-			wallet.cash += state.shop.owed[district]
-			state.shop.owed.erase(district)
+			wallet.cash += int(products[state.shop.receipts[key].sku].credits)
+			state.shop.owed.erase(key)

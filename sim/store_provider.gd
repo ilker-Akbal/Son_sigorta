@@ -5,6 +5,7 @@ signal store_event(message: Dictionary)
 
 var market := "desktop"
 var checkout := false
+var installation := ""
 
 
 func start(_kinds: Dictionary) -> void:

@@ -23,7 +23,7 @@ def build(destination, sdk):
     target = f"{arch}-apple-ios15.0" + ("-simulator" if simulator else "")
     destination.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="son-storekit-") as scratch:
-        work = Path(scratch)
+        work = Path(scratch).resolve()
         engine = work / "engine"
         subprocess.run(["git", "clone", "--quiet", "--depth=1", "--branch=4.7.2-stable",
                         "https://github.com/godotengine/godot.git", engine], check=True)

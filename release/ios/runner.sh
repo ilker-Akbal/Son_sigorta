@@ -79,7 +79,8 @@ regressions() {
     local test
     "$godot" --headless --path "$root" --editor --import --quit 2>&1 | tee "$evidence/import.log"
     "$godot" --headless --path "$root" --check-only --script res://release/ios/check_save.gd
-    for test in phase1 phase2 phase3 phase4 phase5; do
+    python3 -B -m unittest discover -s tests -p test_play_verifier.py -v 2>&1 | tee "$evidence/play-verifier.log"
+    for test in phase1 phase2 phase3 phase4 phase5 iap; do
         "$godot" --headless --fixed-fps 60 --path "$root" --script "res://tests/$test.gd" 2>&1 | tee "$evidence/$test.log"
     done
     "$godot" --headless --fixed-fps 60 --path "$root" --script res://tests/campaign_ui.gd \

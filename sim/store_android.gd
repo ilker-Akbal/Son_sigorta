@@ -72,6 +72,7 @@ func _products(response: Dictionary) -> void:
 		return
 	_offers.clear()
 	var prices := {}
+	checkout = CHECKOUT_APPROVED and VERIFY_URL.begins_with("https://")
 	for item: Dictionary in response.get("product_details", []):
 		if not _kinds.has(item.product_id) or item.product_type != "inapp":
 			continue
@@ -88,7 +89,7 @@ func buy(sku: String, intent: String) -> void:
 		store_event.emit({"event": "status", "state": "blocked", "intent": intent})
 		return
 	_launch = intent
-	_client.set_obfuscated_account_id("son-" + intent.replace("-", ""))
+	_client.set_obfuscated_account_id(installation.sha256_text())
 	_client.set_obfuscated_profile_id(intent)
 	var result := _client.purchase(sku, _offers[sku])
 	if result.get("response_code") != Client.BillingResponseCode.OK:
@@ -156,13 +157,16 @@ func _verify(token: String, sku: String) -> void:
 		if not receipt is Dictionary or receipt.get("sku") != sku or receipt.get("digest") != token.sha256_text():
 			store_event.emit({"event": "status", "state": "failed"})
 			return
+		if receipt.get("state") == "settled":
+			return
 		if receipt.get("state") in ["purchased", "revoked"] and receipt.get("intent") is String:
 			store_event.emit({"event": "verified", "id": token, "sku": sku, "intent": receipt.intent,
 				"revoked": receipt.state == "revoked", "restored": false})
 		else:
 			store_event.emit({"event": "status", "state": "pending" if receipt.get("state") == "pending" else "failed"})
 	)
-	if request.request(VERIFY_URL, ["Content-Type: application/json"], HTTPClient.METHOD_POST, JSON.stringify({"token": token})) != OK:
+	var payload := JSON.stringify({"token": token, "installation": installation.sha256_text() if installation != "" else ""})
+	if request.request(VERIFY_URL, ["Content-Type: application/json"], HTTPClient.METHOD_POST, payload) != OK:
 		_checking.erase(token)
 		request.queue_free()
 		store_event.emit({"event": "status", "state": "offline"})

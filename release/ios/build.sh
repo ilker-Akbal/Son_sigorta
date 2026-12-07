@@ -33,7 +33,13 @@ ios_sdk="$(xcrun --sdk "$sdk" --show-sdk-version)"
 mkdir -p "$output"
 xcode_dir="$(mktemp -d "$output/xcode-$mode.XXXXXXXX")"
 cp -R "$root/art" "$root/data" "$root/addons" "$root/sim" "$root/ui" "$root/main.tscn" "$root/project.godot" "$root/export_presets.cfg" "$stage/"
-python3 "$root/release/ios/storekit/build.py" "$stage/ios/plugins/SonStoreKit" "$sdk"
+plugin="$stage/ios/plugins/SonStoreKit"
+if [[ "$sdk" == iphonesimulator && -n "${SON_SIGORTA_BUILT_SIM_STOREKIT:-}" ]]; then
+    mkdir -p "$plugin"
+    cp "$SON_SIGORTA_BUILT_SIM_STOREKIT/libSonStoreKit.a" "$SON_SIGORTA_BUILT_SIM_STOREKIT/SonStoreKit.gdip" "$plugin/"
+else
+    python3 "$root/release/ios/storekit/build.py" "$plugin" "$sdk"
+fi
 SON_SIGORTA_APPLE_TEAM_ID="$team" python3 - "$stage/export_presets.cfg" <<'PY'
 import os
 import sys
