@@ -40,22 +40,28 @@ fetch() {
     printf '%s  %s\n' "$hash" "$file" | shasum -a 256 -c -
 }
 
-install_tools() {
-    local engine templates xcodegen base installed library entry slices
+install_godot() {
+    local engine templates base installed
     base="https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable"
     engine=Godot_v4.7.2-stable_macos.universal.zip
     templates=Godot_v4.7.2-stable_export_templates.tpz
-    xcodegen=xcodegen.zip
     installed="$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
     mkdir -p "$tools" "$installed"
     fetch "$base/$engine" c58a24e31d720be9d62f60cb5627c4e695fb72f21b0cfe1bc9ccaa9a3b3ba63e "$tools/$engine"
     fetch "$base/$templates" f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011 "$tools/$templates"
-    fetch "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/$xcodegen" ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53 "$tools/$xcodegen"
     ditto -x -k "$tools/$engine" "$tools"
-    ditto -x -k "$tools/$xcodegen" "$tools"
     unzip -p "$tools/$templates" templates/ios.zip > "$installed/ios.zip"
-    rm -- "$tools/$engine" "$tools/$templates" "$tools/$xcodegen"
+    rm -- "$tools/$engine" "$tools/$templates"
     test "$("$godot" --version)" = 4.7.2.stable.official.ed1daf0bf
+}
+
+install_tools() {
+    local installed library entry slices
+    install_godot
+    installed="$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
+    fetch "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.zip" ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53 "$tools/xcodegen.zip"
+    ditto -x -k "$tools/xcodegen.zip" "$tools"
+    rm -- "$tools/xcodegen.zip"
     {
         "$godot" --version
         "$tools/xcodegen/bin/xcodegen" --version
@@ -245,9 +251,10 @@ game() {
 
 case "${1:-}" in
     inventory) inventory ;;
+    godot-tools) install_godot ;;
     tools) install_tools ;;
     godot) regressions ;;
     probe) probe ;;
     game) game ;;
-    *) printf 'Usage: %s inventory|tools|godot|probe|game\n' "$0" >&2; exit 2 ;;
+    *) printf 'Usage: %s inventory|tools|godot-tools|godot|probe|game\n' "$0" >&2; exit 2 ;;
 esac

@@ -2,16 +2,36 @@ name: Son Sigorta iPhone acceptance
 
 on:
   workflow_dispatch:
+    inputs:
+      operation:
+        description: iOS operation
+        type: choice
+        options:
+          - simulator
+          - device-archive
+          - testflight
+        default: simulator
+      build_number:
+        description: iOS device CFBundleVersion
+        type: string
+        default: '1'
+  pull_request:
+    paths:
+      - '.github/workflows/ios-simulator.yml'
+      - 'release/ios/build.sh'
+      - 'release/ios/runner.sh'
+      - 'export_presets.cfg'
 
 permissions:
   contents: read
 
 concurrency:
-  group: son-sigorta-ios-simulator
+  group: son-sigorta-ios-${{ inputs.operation || 'device-archive' }}
   cancel-in-progress: false
 
 jobs:
   iphone:
+    if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'simulator' || inputs.operation == '')
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -63,3 +83,51 @@ jobs:
           path: build/ios-acceptance/app-store/
           if-no-files-found: error
           retention-days: 30
+
+  device:
+    name: ${{ inputs.operation == 'testflight' && 'Upload to Son Sigorta TestFlight' || 'Verify iPhone device archive' }}
+    if: github.event_name == 'pull_request' || inputs.operation == 'device-archive' || inputs.operation == 'testflight'
+    runs-on: macos-26
+    timeout-minutes: 35
+    env:
+      SON_SIGORTA_APPLE_TEAM_ID: ${{ vars.SON_SIGORTA_APPLE_TEAM_ID }}
+      SON_SIGORTA_IOS_BUILD: ${{ inputs.build_number || '1' }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install verified Godot and the device template
+        run: bash release/ios/runner.sh godot-tools
+      - name: Archive for an iPhone device
+        if: inputs.operation != 'testflight'
+        run: |
+          export SON_SIGORTA_GODOT="$RUNNER_TEMP/son-sigorta-ios/tools/Godot.app/Contents/MacOS/Godot"
+          set -o pipefail
+          bash release/ios/build.sh device-archive | tee "$RUNNER_TEMP/son-device.log"
+          result="$(tail -n 1 "$RUNNER_TEMP/son-device.log")"
+          ditto -c -k --keepParent "$result/SonSigorta.xcarchive" "$RUNNER_TEMP/SonSigorta-device-unsigned.zip"
+      - name: Retain unsigned device archive
+        if: inputs.operation != 'testflight'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: son-sigorta-device-unsigned-${{ github.run_id }}
+          path: ${{ runner.temp }}/SonSigorta-device-unsigned.zip
+          if-no-files-found: error
+          retention-days: 14
+      - name: Sign with the Son Sigorta team and upload to App Store Connect
+        if: github.event_name == 'workflow_dispatch' && inputs.operation == 'testflight'
+        env:
+          SON_SIGORTA_ASC_KEY_ID: ${{ secrets.SON_SIGORTA_ASC_KEY_ID }}
+          SON_SIGORTA_ASC_ISSUER_ID: ${{ secrets.SON_SIGORTA_ASC_ISSUER_ID }}
+          SON_SIGORTA_ASC_PRIVATE_KEY: ${{ secrets.SON_SIGORTA_ASC_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${SON_SIGORTA_ASC_PRIVATE_KEY:?Missing Son Sigorta App Store Connect private key}"
+          export SON_SIGORTA_ASC_KEY_PATH="$(mktemp "$RUNNER_TEMP/sons-auth.XXXXXXXX")"
+          trap 'rm -f -- "$SON_SIGORTA_ASC_KEY_PATH"' EXIT
+          printf '%s\n' "$SON_SIGORTA_ASC_PRIVATE_KEY" > "$SON_SIGORTA_ASC_KEY_PATH"
+          unset SON_SIGORTA_ASC_PRIVATE_KEY
+          export SON_SIGORTA_GODOT="$RUNNER_TEMP/son-sigorta-ios/tools/Godot.app/Contents/MacOS/Godot"
+          bash release/ios/build.sh testflight
+          printf 'Xcode uploaded Son Sigorta 1.0.0 (%s) to App Store Connect. Check processing in TestFlight.\n' "$SON_SIGORTA_IOS_BUILD" >> "$GITHUB_STEP_SUMMARY"
