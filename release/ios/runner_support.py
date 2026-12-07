@@ -51,7 +51,7 @@ def save_directory(container):
     slots = [path.resolve() for path in container.rglob("slot-?.save")]
     parents = {path.parent for path in slots if path.name in {"slot-a.save", "slot-b.save"}}
     if len(parents) != 1 or not next(iter(parents)).is_relative_to(container):
-        raise SystemExit("Expected one V3 save directory inside the isolated simulator data container.")
+        raise SystemExit("Expected one V4 save directory inside the isolated simulator data container.")
     return parents.pop()
 
 
@@ -59,8 +59,8 @@ def write_fixture(container, fixture):
     destination = save_directory(container)
     source = fixture / "slot-a.save"
     envelope = json.loads(source.read_text(encoding="utf-8"))
-    if envelope["version"] != 3 or envelope["sequence"] != 1:
-        raise SystemExit("Expected a generated V3 fixture.")
+    if envelope["version"] != 4 or envelope["sequence"] != 1:
+        raise SystemExit("Expected a generated V4 fixture.")
     shutil.copyfile(source, destination / "slot-a.save")
     (destination / "slot-b.save").unlink(missing_ok=True)
     print("Loaded generated fixture into the simulator only:", fixture.name)

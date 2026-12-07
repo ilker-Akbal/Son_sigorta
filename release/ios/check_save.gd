@@ -13,7 +13,7 @@ func _initialize() -> void:
 	var ward: Dictionary = session.game.state.ward
 	var active: Dictionary = ward.active
 	var progress: int = active.get("progress", {}).get("bake", 0)
-	var valid: bool = ward.id == "cinar" and session.store.sequence > 0 and session.store.loaded_version == 3
+	var valid: bool = ward.id == "cinar" and session.store.sequence > 0 and session.store.loaded_version == session.SaveStore.VERSION
 	match arguments[1]:
 		"active":
 			valid = valid and ward.cash == 0 and active.get("id") == "starter" and progress in range(1, 6) and active.get("elapsed", 0) >= progress

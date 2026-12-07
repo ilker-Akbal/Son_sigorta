@@ -134,6 +134,17 @@ final class AcceptanceTests: XCTestCase {
     }
 
     @MainActor
+    func testOptionalShop() throws {
+        let screen = launch("tr")
+        try screen.tap("Mağaza")
+        _ = try screen.waitFor("App Store")
+        _ = try screen.waitFor("250 Kasa Parası")
+        keep(try screen.waitFor("Satın almaları geri yükle", in: 0.6...1), as: "shop-tr")
+        try screen.tap("Kapat", in: 0.7...1)
+        _ = try screen.waitFor("Yeni Oyun")
+    }
+
+    @MainActor
     func testFreshEnglish() throws {
         let screen = launch("tr")
         try english(screen)

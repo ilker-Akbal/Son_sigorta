@@ -177,14 +177,16 @@ play_phone() {
     mkdir -p "$results"
     boot_phone "$phone"
     xcrun simctl install "$phone" "$app"
+    ui_test "$phone" "$label" testOptionalShop
+    pngs "$label" testOptionalShop "$width" "$height" "$results" shop-tr
     ui_test "$phone" "$label" testFreshTurkishAndSave
-    save_proof "$phone" active | tee "$results/saved-active-v3.txt"
-    pass_saved_progress "$results/saved-active-v3.txt"
+    save_proof "$phone" active | tee "$results/saved-active-v4.txt"
+    pass_saved_progress "$results/saved-active-v4.txt"
     pngs "$label" testFreshTurkishAndSave "$width" "$height" "$results" menu-tr active-paused-tr
     pngs "$label" testFreshTurkishAndSave "$width" "$height" "$captures/tr-TR" tr-01-cinar
 
     ui_test "$phone" "$label" testResumeAndFirstPayment
-    save_proof "$phone" paid | tee "$results/first-payment-v3.txt"
+    save_proof "$phone" paid | tee "$results/first-payment-v4.txt"
     pngs "$label" testResumeAndFirstPayment "$width" "$height" "$results" resumed-active-tr first-100-tr
 
     # This test device belongs to the ephemeral hosted runner.

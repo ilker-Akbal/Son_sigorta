@@ -1,0 +1,27 @@
+{
+  "com.sonsigorta.game.cash250": {
+    "type": "consumable", "credits": 250, "price": "price_pending",
+    "tr": ["250 Kasa Parası", "Seçili mahallenin kasasına 250 para ekler."],
+    "en": ["250 District Credits", "Adds 250 credits to the selected district."]
+  },
+  "com.sonsigorta.game.cash750": {
+    "type": "consumable", "credits": 750, "price": "price_pending",
+    "tr": ["750 Kasa Parası", "Seçili mahallenin kasasına 750 para ekler."],
+    "en": ["750 District Credits", "Adds 750 credits to the selected district."]
+  },
+  "com.sonsigorta.game.cash2000": {
+    "type": "consumable", "credits": 2000, "price": "price_pending",
+    "tr": ["2000 Kasa Parası", "Seçili mahalleye 2000 oyun parası ekler."],
+    "en": ["2000 District Credits", "Adds 2000 credits to a chosen district."]
+  },
+  "com.sonsigorta.game.theme_copper": {
+    "type": "non_consumable", "theme": "copper", "price": "price_pending",
+    "tr": ["Bakır Hat Teması", "Şebeke arayüzüne bakır görünüm ekler."],
+    "en": ["Copper Grid Theme", "Adds a copper look to the power grid."]
+  },
+  "com.sonsigorta.game.theme_night": {
+    "type": "non_consumable", "theme": "night", "price": "price_pending",
+    "tr": ["Gece Hat Teması", "Şebeke arayüzüne gece teması ekler."],
+    "en": ["Night Grid Theme", "Adds a night theme to the power grid."]
+  }
+}
