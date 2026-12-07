@@ -14,13 +14,15 @@ Godot `4.7.2.stable.official.ed1daf0bf` ile `--headless --fixed-fps 60 --path . 
 | Play doğrulayıcısı | `python -B -m unittest discover -s tests -p test_play_verifier.py -v` ile 11 test geçti. Google yanıtları test sırasında simüle edildi. Eşzamanlı istek, servis yeniden açılması, yanlış ürün/kurulum, belirsiz tüketim durumu, iade, bekleme ve Google API hatası kapsandı. |
 | Ücretsiz kampanya | `phase1`–`phase5` ve `campaign_ui` aynı Godot komutuyla geçti. Normal arayüzden üç devir, dört final, 9 prestij ve bir rozet. |
 
+Temalarda değişen çizgi renklerinin kendi koyu dış çizgisine göre sRGB kontrast oranları hesaplandı. Bakır temada A ve B için 3,50 ve 5,22, Gece temasında 6,59 ve 9,36 bulundu. A/B harfleri, daire/kare işaretleri ve kesinti çizgileri ortak çizim kodunu kullanır. Atölye ve mahalle ekonomisini tanımlayan `data/grid.json`, RC1 ile aynı Git nesnesidir.
+
 HTTP denemesinde yerel doğrulayıcıya istemcinin seçtiği ürün kimliğiyle `POST /verify` gönderildi. Servis 400 ve boş JSON nesnesi döndürdü. Bu deneme Google hesabı kullanmadı.
 
 Windows Release dışa aktarımı `godot --headless --path . --export-release "Windows RC2" build/releases/1.0.0-RC2/windows/SonSigorta.exe` ile tamamlandı. Oyun ayrı kayıt dizininde `--headless --quit-after 30` ile açıldı ve hatasız kapandı. Gömülü pakette katalog ve mağaza arayüzü bulundu. Test sağlayıcısının yolu, yapay fiyat etiketi ve Android AAR dosyası pakette bulunmadı.
 
 ## Android 16 emülatörü
 
-Godot 4.7.2, JDK 17 ve bundletool 1.18.3 ile `com.sonsigorta.game` 1.0.0 (7) derlendi. Pixel 8 emülatörü Android 16, API 36 ve x86_64 kullanıyordu. Google Play Billing 9.1.0 her iki pakette bulundu. `bundletool validate`, izinler, beş katalog kaydı ve Play eklentisinin DEX kaydı iki pakette de geçti. Yayın AAB’si imzasızdır. Emülatöre kurmak için bundletool ile çıkarılan APK’lar aynı yerel test anahtarıyla imzalandı.
+Godot 4.7.2, JDK 17 ve bundletool 1.18.3 ile `com.sonsigorta.game` 1.0.0 (7), `0632b454110fac3d2a5edcda3e362c8506e27454` kaynaklarından derlendi. Sonraki commit’ler iOS testleri ve belgeleriyle sınırlıdır. Pixel 8 emülatörü Android 16, API 36 ve x86_64 kullanıyordu. Google Play Billing 9.1.0 her iki pakette bulundu. `bundletool validate`, izinler, beş katalog kaydı ve Play eklentisinin DEX kaydı iki pakette de geçti. Yayın AAB’si imzasızdır. Emülatöre kurmak için bundletool ile çıkarılan APK’lar aynı yerel test anahtarıyla imzalandı.
 
 | AAB | SHA-256 |
 | --- | --- |
@@ -41,6 +43,10 @@ python -B release/play/check_bundle.py --bundletool <bundletool.jar> build/relea
 Yerel kanıt arşivi `build/releases/1.0.0-RC2/IAP-QA-kanitlari.zip` içinde altı emülatör görüntüsü, kayıt sayaçlarının özeti, iki AAB denetimi ve regresyon günlükleri bulunur. Arşivin SHA-256 değeri `258e4b37b3d80ee616255d6a623d91a395d7b8d2d039fed5e9d5c05a05e3d087`. Kaynak kayıtlar ve derleme paketleri arşive dahil edilmedi.
 
 ## iPhone simülatöründe oyun kabulü
+
+Xcode’un yerel StoreKitTest oturumunda beş gerçek ürün kimliği sorgulandı. 250 Kasa Parası ve Bakır Hat Teması için köprü doğrulanmış işlem ve özgün satın alma niyetini döndürdü. İşlemler oyundan bitirme çağrısı gelinceye kadar `Transaction.unfinished` içinde kaldı. Geri yükleme yalnız Bakır temasını getirdi. XCTest aynı temanın iadesini başlattı ve doğrulanmış geri alma bildirimini aldı. Simülatöre özel, ücretsiz test oturumu kullanıldı. Yayın uygulamasında beş ürün hâlâ `price_pending`.
+
+Bu test iPhone 17 Pro’da iOS 26.2 ve Xcode 26.2 (17C52) ile geçti. Aynı makinedeki iOS 26.5 yerel test mağazası yapılandırma dosyasını açarken `SKInternalErrorDomain Code=3` verdi. Her iki günlüğü de içeren çalışma, mağaza testinden sonraki oyunda 5/6’dan gelen ödülün ilk ekran okumasından önce tamamlandığını gösterdi. [StoreKit sonuçları ve oyun günlüğü](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/47931034659) · [Apple hata kaydı](https://developer.apple.com/forums/thread/826971)
 
 GitHub Actions üzerinde `6ba89da993654c341f9e9e753fdd330abc76142a` ile Release oyun iki iPhone’a kuruldu. macOS 26.7.2 arm64, Xcode 26.6 (17F113), iOS 26.5 SDK, XcodeGen 2.49.0 ve Godot 4.7.2 kullanıldı. StoreKit 2 köprüsü simülatör ve iOS 15 cihaz hedefi için derlendi. [Başarılı çalışma](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/47923498532)
 

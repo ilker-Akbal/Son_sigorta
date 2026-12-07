@@ -227,7 +227,9 @@ play_phone() {
 
     ui_test "$phone" "$label" testResumeAndFirstPayment
     save_proof "$phone" paid | tee "$results/first-payment-v4.txt"
-    pngs "$label" testResumeAndFirstPayment "$width" "$height" "$results" resumed-active-tr first-100-tr
+    python3 "$support" confirm-resume "$results/saved-active-v4.txt" "$results/first-payment-v4.txt" \
+        | tee "$results/resumed-order.txt"
+    pngs "$label" testResumeAndFirstPayment "$width" "$height" "$results" after-continue-tr first-100-tr
 
     # This test device belongs to the ephemeral hosted runner.
     xcrun simctl uninstall "$phone" "$bundle"
