@@ -11,6 +11,8 @@ def fixture(catalog):
         products.append({
             "internalID": str(uuid5(NAMESPACE_URL, sku)),
             "productID": sku, "referenceName": item["en"][0], "familyShareable": False,
+            # Xcode's local simulator fixture requires a numeric price. It never ships with the game.
+            "displayPrice": "0",
             "type": "Consumable" if item["type"] == "consumable" else "NonConsumable",
             "localizations": [{"locale": "en_US", "displayName": item["en"][0], "description": item["en"][1]},
                               {"locale": "tr", "displayName": item["tr"][0], "description": item["tr"][1]}],

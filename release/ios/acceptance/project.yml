@@ -58,6 +58,9 @@ schemes:
       targets:
         StoreProofHost: all
         LocalStoreTests: [test]
+    run:
+      config: Debug
+      storeKitConfiguration: LocalProducts.storekit
     test:
       config: Debug
       debugEnabled: false

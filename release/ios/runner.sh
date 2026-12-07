@@ -147,7 +147,8 @@ local_store() {
     IFS=$'\t' read -r label model phone runtime width height < "$devices"
     xcodebuild test -project "$harness/SonSigortaAcceptance.xcodeproj" -scheme StoreProof \
         -destination "id=$phone" -derivedDataPath "$scratch/storekit-tests" -parallel-testing-enabled NO \
-        CODE_SIGNING_ALLOWED=NO -resultBundlePath "$scratch/storekit.xcresult" 2>&1 | tee "$evidence/storekit-local.log"
+        CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
+        -resultBundlePath "$scratch/storekit.xcresult" 2>&1 | tee "$evidence/storekit-local.log"
     # This temporary StoreKitTest host shares the game's ID only on the disposable simulator.
     xcrun simctl uninstall "$phone" "$bundle"
 }

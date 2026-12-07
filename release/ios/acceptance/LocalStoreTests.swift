@@ -50,7 +50,12 @@ final class LocalStoreTests: XCTestCase {
         XCTAssertEqual(ready["checkout"] as? Bool, true)
         try command("catalog")
         let prices = try await next("catalog")
-        XCTAssertEqual(Set((prices["prices"] as? [String: String] ?? [:]).keys), Set(kinds.keys))
+        let storeProducts = try XCTUnwrap(prices["prices"] as? [String: String])
+        guard Set(storeProducts.keys) == Set(kinds.keys) else {
+            XCTFail("Expected five local StoreKit products, received \(storeProducts.keys.sorted())")
+            return
+        }
+        print("StoreKitTest resolved all five canonical products")
 
         let cash = "com.sonsigorta.game.cash250"
         let theme = "com.sonsigorta.game.theme_copper"
@@ -68,6 +73,7 @@ final class LocalStoreTests: XCTestCase {
             while await unfinished(id), Date() < deadline { try await Task.sleep(nanoseconds: 100_000_000) }
             let afterCommit = await unfinished(id)
             XCTAssertFalse(afterCommit)
+            print("StoreKitTest verified purchase and deferred finish for \(sku)")
             if sku == theme { themeID = id }
         }
         try command("restore")
@@ -76,5 +82,6 @@ final class LocalStoreTests: XCTestCase {
         let themePurchase = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == theme })
         try session.refundTransaction(identifier: try XCTUnwrap(UInt(exactly: themePurchase.identifier)))
         _ = try await next("verified") { $0["id"] as? String == themeID && $0["revoked"] as? Bool == true }
+        print("StoreKitTest restored only the theme and verified its refund")
     }
 }
