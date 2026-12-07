@@ -88,7 +88,18 @@ else
     archive_settings=("DEVELOPMENT_TEAM=$team")
     case "$mode" in
         device-archive) archive_settings+=(CODE_SIGNING_ALLOWED=NO) ;;
-        testflight) archive_settings+=(CODE_SIGN_STYLE=Automatic "${apple_auth[@]}") ;;
+        testflight)
+            # A device archive can be signed for distribution during export when
+            # the app has no additional entitlements. If capabilities are added,
+            # sign the archive first so Xcode carries them into distribution.
+            entitlement_file="$xcode_dir/SonSigorta/SonSigorta.entitlements"
+            has_entitlements="$(python3 -c 'import pathlib, plistlib, sys; print(bool(plistlib.loads(pathlib.Path(sys.argv[1]).read_bytes())))' "$entitlement_file")"
+            if [[ "$has_entitlements" == True ]]; then
+                archive_settings+=(CODE_SIGN_STYLE=Automatic "CODE_SIGN_IDENTITY=Apple Development" "${apple_auth[@]}")
+            else
+                archive_settings+=(CODE_SIGNING_ALLOWED=NO)
+            fi
+            ;;
     esac
     xcodebuild -project "$project" -scheme SonSigorta -configuration Release \
         -destination 'generic/platform=iOS' -archivePath "$archive" "${archive_settings[@]}" archive
@@ -120,8 +131,10 @@ case "$mode" in
         find "$xcode_dir/export" -name '*.ipa' -exec shasum -a 256 {} \;
         ;;
     testflight)
-        codesign --verify --deep --strict "$app"
-        codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx "TeamIdentifier=$team"
+        if [[ "$has_entitlements" == True ]]; then
+            codesign --verify --deep --strict "$app"
+            codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx "TeamIdentifier=$team"
+        fi
         options="$stage/TestFlight.plist"
         python3 - "$options" "$team" <<'PYOPTIONS'
 import plistlib
