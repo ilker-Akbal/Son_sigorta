@@ -172,6 +172,11 @@ func _transactions() -> void:
 		_expect(shop.status == outcome and game.state.ward.cash == cash and mock.finishes.is_empty(), outcome + " grants nothing")
 		if outcome == "offline":
 			_expect(not shop.can_buy(CASH), "no storefront price offline")
+		if outcome == "pending":
+			var pending := mock.last_intent
+			_reopen()
+			game = session.game
+			_expect(game.state.shop.intents[pending].pending, "pending approval survives process restart")
 	shop.open()
 	shop.buy(CASH)
 	var intent := mock.last_intent

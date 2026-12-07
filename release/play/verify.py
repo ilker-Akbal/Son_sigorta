@@ -71,7 +71,10 @@ class Verifier:
         revoked = status == "CANCELLED" or offer.get("refundableQuantity") == 0
         if not revoked and offer.get("refundableQuantity") != 1:
             raise Rejected()
-        consumed = offer.get("consumptionState") == "CONSUMPTION_STATE_CONSUMED"
+        consumption = offer.get("consumptionState")
+        if not revoked and consumption not in ("CONSUMPTION_STATE_YET_TO_BE_CONSUMED", "CONSUMPTION_STATE_CONSUMED"):
+            raise Rejected()
+        consumed = consumption == "CONSUMPTION_STATE_CONSUMED"
         binding = ""
         if PRODUCTS[sku]["type"] == "consumable":
             owner = purchase.get("obfuscatedExternalAccountId", "")
@@ -111,7 +114,7 @@ class Verifier:
                 raise Rejected()
             body = self.verify(data["token"], data["installation"])
             status = "200 OK"
-        except (Rejected, ValueError, UnicodeError):
+        except ValueError:
             pass
         except Exception:
             # Transport exceptions can contain Google's token-bearing URL. Never log or return them.
@@ -122,11 +125,15 @@ class Verifier:
 
 if __name__ == "__main__":
     import argparse
-    from wsgiref.simple_server import make_server
+    from wsgiref.simple_server import WSGIRequestHandler, make_server
+
+    class NoAccessLog(WSGIRequestHandler):
+        def log_message(self, format, *args):
+            pass
 
     parser = argparse.ArgumentParser(description="Run the license-test verifier on loopback.")
     parser.add_argument("database", type=Path)
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()
-    with make_server("127.0.0.1", args.port, Verifier(args.database)) as server:
+    with make_server("127.0.0.1", args.port, Verifier(args.database), handler_class=NoAccessLog) as server:
         server.serve_forever()

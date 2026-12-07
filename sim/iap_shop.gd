@@ -58,7 +58,7 @@ func buy(sku: String) -> void:
 	var id := _uuid()
 	if state.shop.installation.is_empty():
 		state.shop.installation = _uuid()
-	state.shop.intents[id] = {"sku": sku, "ward": district if Ledger.products[sku].has("credits") else ""}
+	state.shop.intents[id] = {"sku": sku, "ward": district if Ledger.products[sku].has("credits") else "", "pending": false}
 	if not _write(state):
 		return
 	provider.installation = state.shop.installation
@@ -90,9 +90,13 @@ func _on_store_event(event: Dictionary) -> void:
 			if status == "offline":
 				prices.clear()
 			var id: String = event.get("intent", "")
-			if not id.is_empty() and status in ["cancelled", "blocked"]:
+			if not id.is_empty() and session.game.state.shop.intents.has(id):
 				var state := session.game.state.duplicate(true)
-				if state.shop.intents.erase(id) and not _write(state):
+				if status == "pending":
+					state.shop.intents[id].pending = true
+				elif status in ["cancelled", "blocked"]:
+					state.shop.intents.erase(id)
+				if state != session.game.state and not _write(state):
 					return
 			if id == _launching or status in ["pending", "offline"]:
 				_launching = ""
@@ -152,6 +156,8 @@ func _receive() -> void:
 
 
 func _reconcile(ids: Array) -> void:
+	if status == "save_failed":
+		return
 	var active := {}
 	for id: String in ids:
 		active[_receipt_key(id)] = true

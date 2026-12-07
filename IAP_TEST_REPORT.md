@@ -2,7 +2,7 @@
 
 ## Yerel testler
 
-Godot `4.7.2.stable.official.ed1daf0bf` ile `--headless --fixed-fps 60 --path . --script res://tests/iap.gd` satın alma durumlarını, kalıcılığı, platform arayüzünü ve mağaza düğmelerini sınar. Üç eski Windows/Android V3 kayıt çiftinin kopyaları `-- --v3-dir=<dizin>` ile eklendiğinde 99 kontrol geçti. Kaynak kayıtlar okunur, migrasyon geçici dizinde yürütülür.
+Godot `4.7.2.stable.official.ed1daf0bf` ile `--headless --fixed-fps 60 --path . --script res://tests/iap.gd` satın alma durumlarını, kalıcılığı, platform arayüzünü ve mağaza düğmelerini sınar. Üç eski Windows/Android V3 kayıt çiftinin kopyaları `-- --v3-dir=<dizin>` ile eklendiğinde 100 kontrol geçti. Kaynak kayıtlar okunur, migrasyon geçici dizinde yürütülür.
 
 | Kapsam | Gözlenen sonuç |
 | --- | --- |
@@ -11,7 +11,7 @@ Godot `4.7.2.stable.official.ed1daf0bf` ile `--headless --fixed-fps 60 --path . 
 | Bekleyen, iptal, hata, çevrimdışı | Tümü sıfır kredi. Genel bir olay veya yalnız ürün kimliği teslimat başlatamadı. |
 | Kapanma ve çift bildirim | İstek ile onay arasında yeniden açma, iki ayrı disk yazısında hata, yeniden deneme ve en yeni yuvanın bozulması sonrasında tek ödeme. |
 | Tema ve iade | Temanın yeni kurulumda doğrulanmış geri yüklemesi, seçimi ve iadesi geçti. Geç gelen eski bildirim iptal edilmiş hakkı açmadı. |
-| Play doğrulayıcısı | `python -B -m unittest discover -s tests -p test_play_verifier.py -v` ile 10 test geçti. Google yanıtları test sırasında simüle edildi. Eşzamanlı istek, servis yeniden açılması, yanlış ürün/kurulum, iade, bekleme ve Google API hatası kapsandı. |
+| Play doğrulayıcısı | `python -B -m unittest discover -s tests -p test_play_verifier.py -v` ile 11 test geçti. Google yanıtları test sırasında simüle edildi. Eşzamanlı istek, servis yeniden açılması, yanlış ürün/kurulum, belirsiz tüketim durumu, iade, bekleme ve Google API hatası kapsandı. |
 | Ücretsiz kampanya | `phase1`–`phase5` ve `campaign_ui` aynı Godot komutuyla geçti. Normal arayüzden üç devir, dört final, 9 prestij ve bir rozet. |
 
 ## Mağaza hesabı gerektiren kabul

@@ -124,7 +124,11 @@ func _purchases(response: Dictionary, query: bool) -> void:
 		if not _kinds.has(sku) or token.is_empty():
 			continue
 		if item.purchase_state == Client.PurchaseState.PENDING:
-			store_event.emit({"event": "status", "state": "pending"})
+			var intent := _launch if not query else ""
+			var details: Variant = JSON.parse_string(item.original_json) if item.has("original_json") else null
+			if details is Dictionary and details.get("obfuscatedProfileId") is String:
+				intent = details.obfuscatedProfileId
+			store_event.emit({"event": "status", "state": "pending", "intent": intent})
 			continue
 		if item.purchase_state != Client.PurchaseState.PURCHASED:
 			continue

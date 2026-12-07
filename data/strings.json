@@ -20,6 +20,7 @@
   "shop_available": ["Mağaza hazır.", "Shop ready."],
   "shop_waiting": ["Mağaza onayı bekleniyor.", "Waiting for the store."],
   "shop_pending": ["Ödeme mağazada bekliyor. Oyuna dönebilirsin.", "Payment is pending. You can return to the game."],
+  "shop_pending_item": ["Önceki istek onay bekliyor", "Earlier purchase awaiting approval"],
   "shop_blocked": ["Bu sürümde gerçek ödemeler kapalı.", "Real payments are disabled in this build."],
   "shop_offline": ["Mağazaya ulaşılamadı. Tekrar deneyebilirsin.", "The store is unavailable. You can try again."],
   "shop_cancelled": ["Satın alma iptal edildi.", "Purchase cancelled."],

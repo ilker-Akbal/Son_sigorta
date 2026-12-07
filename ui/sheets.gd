@@ -260,6 +260,11 @@ func _shop_sheet() -> void:
 		title.text = copy[0]
 		page.add_child(title)
 		_paragraph(copy[1])
+		for intent: Dictionary in state.shop.intents.values():
+			if intent.sku == sku and intent.get("pending", false):
+				var destination := "" if intent.ward == "" else " · " + words.text(game.catalog.district(intent.ward).name)
+				_paragraph(words.text("shop_pending_item") + destination, Paint.GOLD)
+				break
 		var owned := product.has("theme") and IAPShop.Ledger.owns(state.shop, sku)
 		var key := "shop_buy"
 		if owned:

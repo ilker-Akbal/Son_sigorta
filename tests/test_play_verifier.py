@@ -91,6 +91,11 @@ class PlayVerifierTests(unittest.TestCase):
         with self.assertRaises(Rejected):
             self.verify()
 
+    def test_unknown_consumption_state_is_not_a_new_credit(self):
+        self.offer.pop("consumptionState")
+        with self.assertRaises(Rejected):
+            self.verify()
+
     def test_reject_unknown_product_quantity_or_live_payment(self):
         self.offer["quantity"] = 2
         with self.assertRaises(Rejected):

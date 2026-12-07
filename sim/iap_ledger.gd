@@ -29,6 +29,8 @@ static func valid(book: Variant, districts: Dictionary) -> bool:
 			return false
 		if not (intent.get("ward") == "" or districts.has(intent.get("ward"))):
 			return false
+		if not intent.get("pending", false) is bool:
+			return false
 	for id in book.receipts:
 		var row: Variant = book.receipts[id]
 		if not id is String or id.length() != 64 or not id.is_valid_hex_number(false) or not row is Dictionary:
