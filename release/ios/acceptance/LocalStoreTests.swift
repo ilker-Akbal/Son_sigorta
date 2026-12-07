@@ -73,7 +73,8 @@ final class LocalStoreTests: XCTestCase {
         try command("restore")
         let owned = try await next("ownership")
         XCTAssertEqual(owned["ids"] as? [String], [themeID], "Only the permanent theme restores")
-        try session.refundTransaction(identifier: try XCTUnwrap(Int(themeID)))
+        let themePurchase = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == theme })
+        try session.refundTransaction(identifier: try XCTUnwrap(UInt(exactly: themePurchase.identifier)))
         _ = try await next("verified") { $0["id"] as? String == themeID && $0["revoked"] as? Bool == true }
     }
 }

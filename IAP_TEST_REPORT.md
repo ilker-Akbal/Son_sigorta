@@ -1,8 +1,8 @@
 # Son Sigorta RC2 satın alma doğrulaması
 
-## Yerel testler
+## Oyun ve kayıt testleri
 
-Godot `4.7.2.stable.official.ed1daf0bf` ile `--headless --fixed-fps 60 --path . --script res://tests/iap.gd` satın alma durumlarını, kalıcılığı, platform arayüzünü ve mağaza düğmelerini sınar. Üç eski Windows/Android V3 kayıt çiftinin kopyaları `-- --v3-dir=<dizin>` ile eklendiğinde 100 kontrol geçti. Kaynak kayıtlar okunur, migrasyon geçici dizinde yürütülür.
+Godot `4.7.2.stable.official.ed1daf0bf` ile `--headless --fixed-fps 60 --path . --script res://tests/iap.gd` satın alma durumlarını, kalıcılığı, platform arayüzünü ve mağaza düğmelerini sınar. Depodaki verilerle 85 kontrol geçti. Üç eski Windows/Android V3 kayıt çiftinin kopyaları `-- --v3-dir=<dizin>` ile eklendiğinde 100 kontrol geçti. Kaynak kayıtlar okunur, migrasyon geçici dizinde yürütülür.
 
 | Kapsam | Gözlenen sonuç |
 | --- | --- |
@@ -13,6 +13,43 @@ Godot `4.7.2.stable.official.ed1daf0bf` ile `--headless --fixed-fps 60 --path . 
 | Tema ve iade | Temanın yeni kurulumda doğrulanmış geri yüklemesi, seçimi ve iadesi geçti. Geç gelen eski bildirim iptal edilmiş hakkı açmadı. |
 | Play doğrulayıcısı | `python -B -m unittest discover -s tests -p test_play_verifier.py -v` ile 11 test geçti. Google yanıtları test sırasında simüle edildi. Eşzamanlı istek, servis yeniden açılması, yanlış ürün/kurulum, belirsiz tüketim durumu, iade, bekleme ve Google API hatası kapsandı. |
 | Ücretsiz kampanya | `phase1`–`phase5` ve `campaign_ui` aynı Godot komutuyla geçti. Normal arayüzden üç devir, dört final, 9 prestij ve bir rozet. |
+
+HTTP denemesinde yerel doğrulayıcıya istemcinin seçtiği ürün kimliğiyle `POST /verify` gönderildi. Servis 400 ve boş JSON nesnesi döndürdü. Bu deneme Google hesabı kullanmadı.
+
+Windows Release dışa aktarımı `godot --headless --path . --export-release "Windows RC2" build/releases/1.0.0-RC2/windows/SonSigorta.exe` ile tamamlandı. Oyun ayrı kayıt dizininde `--headless --quit-after 30` ile açıldı ve hatasız kapandı. Gömülü pakette katalog ve mağaza arayüzü bulundu. Test sağlayıcısının yolu, yapay fiyat etiketi ve Android AAR dosyası pakette bulunmadı.
+
+## Android 16 emülatörü
+
+Godot 4.7.2, JDK 17 ve bundletool 1.18.3 ile `com.sonsigorta.game` 1.0.0 (7) derlendi. Pixel 8 emülatörü Android 16, API 36 ve x86_64 kullanıyordu. Google Play Billing 9.1.0 her iki pakette bulundu. `bundletool validate`, izinler, beş katalog kaydı ve Play eklentisinin DEX kaydı iki pakette de geçti. Yayın AAB’si imzasızdır. Emülatöre kurmak için bundletool ile çıkarılan APK’lar aynı yerel test anahtarıyla imzalandı.
+
+| AAB | SHA-256 |
+| --- | --- |
+| Debug | `dc73826e982a5727935056d5d7c60f47fd3080c81bc18514afad87a42da27e25` |
+| Release | `13a0b3beb525846e26cb93265be3ec87cc2f499393ba3333969c19c778cc984d` |
+
+```text
+godot --headless --path . --export-debug "Android Release RC2" build/releases/1.0.0-RC2/android/debug.aab
+godot --headless --path . --export-release "Android Release RC2" build/releases/1.0.0-RC2/android/release.aab
+python -B release/play/check_bundle.py --bundletool <bundletool.jar> --debug build/releases/1.0.0-RC2/android/debug.aab
+python -B release/play/check_bundle.py --bundletool <bundletool.jar> build/releases/1.0.0-RC2/android/release.aab
+```
+
+1. Debug AAB’den kurulan oyunda İngilizce mağaza açıldı. Temiz kurulumda beş ürün listelendi. Mağaza fiyat vermediği sürece ödeme düğmeleri kapalı kaldı.
+2. Türkçe ve büyük yazı seçildi. Çınar’da fırının şalteri açıldı ve vardiya kaydedildi. Diskteki kayıtta 11 saniye, 2/6 ekmek, sıfır kasa parası ve sıfır satın alma vardı.
+3. Release AAB’den oluşturulan paketler aynı kurulumun üstüne yüklendi. **Devam Et** aynı vardiyayı 2/6’dan açtı. Fırın tamamlanınca normal oyun ödülü olan **100** kasada göründü. Release mağazasında büyük yazıyla iki temaya kaydırma, geri yükleme düğmesi ve Android geri tuşu denendi. Oyun sürecinin kaydında betik hatası, eksik JNI metodu veya çökme görülmedi.
+
+Yerel kanıt arşivi `build/releases/1.0.0-RC2/IAP-QA-kanitlari.zip` içinde altı emülatör görüntüsü, kayıt sayaçlarının özeti, iki AAB denetimi ve regresyon günlükleri bulunur. Arşivin SHA-256 değeri `258e4b37b3d80ee616255d6a623d91a395d7b8d2d039fed5e9d5c05a05e3d087`. Kaynak kayıtlar ve derleme paketleri arşive dahil edilmedi.
+
+## iPhone simülatöründe oyun kabulü
+
+GitHub Actions üzerinde `6ba89da993654c341f9e9e753fdd330abc76142a` ile Release oyun iki iPhone’a kuruldu. macOS 26.7.2 arm64, Xcode 26.6 (17F113), iOS 26.5 SDK, XcodeGen 2.49.0 ve Godot 4.7.2 kullanıldı. StoreKit 2 köprüsü simülatör ve iOS 15 cihaz hedefi için derlendi. [Başarılı çalışma](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/47923498532)
+
+| iOS 26.5 simülatörü | Opak RGB, dikey | Kayıt anı | Devam Et sonrası |
+| --- | --- | --- | --- |
+| iPhone 17 Pro | 1206 × 2622 | 7 saniye, 3/6 ekmek, kasa 0 | İlk sipariş ödülü 100, kasa 100 |
+| iPhone 17 Pro Max | 1320 × 2868 | 7 saniye, 5/6 ekmek, kasa 0 | İlk sipariş ödülü 100, kasa 100 |
+
+XCTest Türkçe ana menüden mağazayı açtı. Yerel köprüden gelen App Store durumu, 250 Kasa Parası satırı, geri yükleme düğmesi ve ana menüye dönüş ekranda doğrulandı. Yeni Oyun, fırın şalteri, kaydetme, süreç sonlandırma ve Devam Et normal oyun girdileriyle yürütüldü. Pazar, İskele ve Sanayi görüntüleri için yalnız simülatöre test kaydı kondu. İngilizce büyük yazıda A/B hat seçimi, alt onay düğmesi ve oyuna dönüş kontrol edildi. [Ekran görüntüleri ve günlükler](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/47923498532/artifacts/16107183905) · [Dört mahallenin TR/EN oyun görüntüleri](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/47923498532/artifacts/16108606507)
 
 ## Mağaza hesabı gerektiren kabul
 
