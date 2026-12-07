@@ -142,15 +142,40 @@ probe() {
     pngs "$label" testHarnessProbe "$width" "$height" "$evidence/preflight" probe-touch
 }
 
-local_store() {
-    local label model phone runtime width height
-    IFS=$'\t' read -r label model phone runtime width height < "$devices"
+storekit_test() {
+    local phone="$1" runtime="$2"
+    { xcodebuild -version; printf 'iPhone 17 Pro, iOS %s, SDK %s\n' "$runtime" "$(xcrun --sdk iphonesimulator --show-sdk-version)"; } \
+        | tee "$evidence/storekit-$runtime-environment.txt"
     xcodebuild test -project "$harness/SonSigortaAcceptance.xcodeproj" -scheme StoreProof \
-        -destination "id=$phone" -derivedDataPath "$scratch/storekit-tests" -parallel-testing-enabled NO \
+        -destination "id=$phone" -derivedDataPath "$scratch/storekit-$runtime" -parallel-testing-enabled NO \
         CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
-        -resultBundlePath "$scratch/storekit.xcresult" 2>&1 | tee "$evidence/storekit-local.log"
-    # This temporary StoreKitTest host shares the game's ID only on the disposable simulator.
+        -resultBundlePath "$scratch/storekit-$runtime.xcresult" 2>&1 | tee "$evidence/storekit-$runtime.log"
+}
+
+local_store() {
+    local label model phone runtime width height game_phone
+    IFS=$'\t' read -r label model phone runtime width height < "$devices"
+    game_phone="$phone"
+    if ! storekit_test "$phone" "$runtime"; then
+        # FB22237318 affects the CLI test store on some iOS 26 runtimes.
+        # A failure after product discovery is an application test failure and must stay visible.
+        [[ "$runtime" == 26.[345]* && -d /Applications/Xcode_26.2.app/Contents/Developer ]] || return 1
+        grep -Fq 'Error saving configuration file: Error Domain=SKInternalErrorDomain Code=3' "$evidence/storekit-$runtime.log" || return 1
+        if grep -Fq 'StoreKitTest resolved all five' "$evidence/storekit-$runtime.log"; then return 1; fi
+        printf 'StoreKitTest on iOS %s could not load its local configuration (FB22237318). Retrying on iOS 26.2.\n' "$runtime" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+        xcrun simctl uninstall "$phone" "$bundle"
+        xcrun simctl shutdown "$phone"
+        export DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer
+        python3 "$support" devices "$scratch/devices.json" 26.2 > "$scratch/storekit-phones.tsv"
+        IFS=$'\t' read -r label model phone runtime width height < "$scratch/storekit-phones.tsv"
+        [[ "$runtime" == 26.2 ]]
+        boot_phone "$phone"
+        storekit_test "$phone" "$runtime"
+    fi
+    # The temporary test host shares the game's ID only on the disposable simulator.
     xcrun simctl uninstall "$phone" "$bundle"
+    if [[ "$phone" != "$game_phone" ]]; then xcrun simctl shutdown "$phone"; fi
 }
 
 save_proof() {
@@ -267,5 +292,5 @@ case "${1:-}" in
     probe) probe ;;
     local-store) local_store ;;
     game) game ;;
-    *) printf 'Usage: %s inventory|tools|godot|probe|game\n' "$0" >&2; exit 2 ;;
+    *) printf 'Usage: %s inventory|tools|godot|probe|local-store|game\n' "$0" >&2; exit 2 ;;
 esac
