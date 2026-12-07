@@ -40,21 +40,27 @@ fetch() {
     printf '%s  %s\n' "$hash" "$file" | shasum -a 256 -c -
 }
 
+install_xcodegen() {
+    mkdir -p "$tools"
+    fetch "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.zip" \
+        ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53 "$tools/xcodegen.zip"
+    ditto -x -k "$tools/xcodegen.zip" "$tools"
+    rm -- "$tools/xcodegen.zip"
+}
+
 install_tools() {
-    local engine templates xcodegen base installed library entry slices
+    local engine templates base installed library entry slices
     base="https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable"
     engine=Godot_v4.7.2-stable_macos.universal.zip
     templates=Godot_v4.7.2-stable_export_templates.tpz
-    xcodegen=xcodegen.zip
     installed="$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
     mkdir -p "$tools" "$installed"
     fetch "$base/$engine" c58a24e31d720be9d62f60cb5627c4e695fb72f21b0cfe1bc9ccaa9a3b3ba63e "$tools/$engine"
     fetch "$base/$templates" f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011 "$tools/$templates"
-    fetch "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/$xcodegen" ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53 "$tools/$xcodegen"
+    install_xcodegen
     ditto -x -k "$tools/$engine" "$tools"
-    ditto -x -k "$tools/$xcodegen" "$tools"
     unzip -p "$tools/$templates" templates/ios.zip > "$installed/ios.zip"
-    rm -- "$tools/$engine" "$tools/$templates" "$tools/$xcodegen"
+    rm -- "$tools/$engine" "$tools/$templates"
     test "$("$godot" --version)" = 4.7.2.stable.official.ed1daf0bf
     {
         "$godot" --version
@@ -121,14 +127,18 @@ pngs() {
         "$width" "$height" "$@" | tee -a "$evidence/$label-pngs.txt"
 }
 
-probe() {
-    local label model phone runtime width height project xctestrun
-    IFS=$'\t' read -r label model phone runtime width height < "$devices"
+prepare_harness() {
     mkdir -p "$harness"
     cp "$root/release/ios/acceptance/"* "$harness/"
     cp "$root/release/ios/storekit/StoreBridge.swift" "$root/data/iap_products.json" "$harness/"
     python3 "$root/release/ios/storekit/local_fixture.py" "$harness/iap_products.json" "$harness/LocalProducts.storekit"
     (cd "$harness" && "$tools/xcodegen/bin/xcodegen" generate)
+}
+
+probe() {
+    local label model phone runtime width height project xctestrun
+    IFS=$'\t' read -r label model phone runtime width height < "$devices"
+    prepare_harness
     project="$harness/SonSigortaAcceptance.xcodeproj"
     xcrun swiftc "$root/release/ios/opaque_png.swift" -o "$tools/opaque_png"
     xcodebuild build-for-testing -project "$project" -scheme Acceptance -configuration Debug \
@@ -142,40 +152,26 @@ probe() {
     pngs "$label" testHarnessProbe "$width" "$height" "$evidence/preflight" probe-touch
 }
 
-storekit_test() {
-    local phone="$1" runtime="$2"
+local_store() {
+    local label model phone runtime width height compatible
+    IFS=$'\t' read -r label model phone runtime width height < "$devices"
+    compatible="$scratch/storekit-phones.tsv"
+    # FB22237318 prevents command-line StoreKitTest on affected simulator runtimes.
+    if [[ "$runtime" == 26.[345]* && -d /Applications/Xcode_26.2.app/Contents/Developer ]] \
+            && python3 "$support" devices "$scratch/devices.json" 26.2 > "$compatible" \
+            && grep -Fq $'\t26.2\t' "$compatible"; then
+        export DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer
+        IFS=$'\t' read -r label model phone runtime width height < "$compatible"
+    fi
+    install_xcodegen
+    prepare_harness
     { xcodebuild -version; printf 'iPhone 17 Pro, iOS %s, SDK %s\n' "$runtime" "$(xcrun --sdk iphonesimulator --show-sdk-version)"; } \
         | tee "$evidence/storekit-$runtime-environment.txt"
+    boot_phone "$phone"
     xcodebuild test -project "$harness/SonSigortaAcceptance.xcodeproj" -scheme StoreProof \
         -destination "id=$phone" -derivedDataPath "$scratch/storekit-$runtime" -parallel-testing-enabled NO \
         CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
         -resultBundlePath "$scratch/storekit-$runtime.xcresult" 2>&1 | tee "$evidence/storekit-$runtime.log"
-}
-
-local_store() {
-    local label model phone runtime width height game_phone
-    IFS=$'\t' read -r label model phone runtime width height < "$devices"
-    game_phone="$phone"
-    if ! storekit_test "$phone" "$runtime"; then
-        # FB22237318 affects the CLI test store on some iOS 26 runtimes.
-        # A failure after product discovery is an application test failure and must stay visible.
-        [[ "$runtime" == 26.[345]* && -d /Applications/Xcode_26.2.app/Contents/Developer ]] || return 1
-        grep -Fq 'Error saving configuration file: Error Domain=SKInternalErrorDomain Code=3' "$evidence/storekit-$runtime.log" || return 1
-        if grep -Fq 'StoreKitTest resolved all five' "$evidence/storekit-$runtime.log"; then return 1; fi
-        printf 'StoreKitTest on iOS %s could not load its local configuration (FB22237318). Retrying on iOS 26.2.\n' "$runtime" \
-            | tee -a "$GITHUB_STEP_SUMMARY"
-        xcrun simctl uninstall "$phone" "$bundle"
-        xcrun simctl shutdown "$phone"
-        export DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer
-        python3 "$support" devices "$scratch/devices.json" 26.2 > "$scratch/storekit-phones.tsv"
-        IFS=$'\t' read -r label model phone runtime width height < "$scratch/storekit-phones.tsv"
-        [[ "$runtime" == 26.2 ]]
-        boot_phone "$phone"
-        storekit_test "$phone" "$runtime"
-    fi
-    # The temporary test host shares the game's ID only on the disposable simulator.
-    xcrun simctl uninstall "$phone" "$bundle"
-    if [[ "$phone" != "$game_phone" ]]; then xcrun simctl shutdown "$phone"; fi
 }
 
 save_proof() {

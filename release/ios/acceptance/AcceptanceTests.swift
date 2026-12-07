@@ -106,7 +106,7 @@ final class AcceptanceTests: XCTestCase {
 
     @MainActor
     func testFreshTurkishAndSave() throws {
-        let screen = launch("tr")
+        let screen = try launch("tr")
         keep(try screen.waitFor("Yeni Oyun"), as: "menu-tr")
         try screen.tap("Yeni Oyun")
         try powerBakery(screen, title: "Çınar Mahallesi", bakery: "Fırın 3")
@@ -121,7 +121,7 @@ final class AcceptanceTests: XCTestCase {
 
     @MainActor
     func testResumeAndFirstPayment() throws {
-        let screen = launch("tr")
+        let screen = try launch("tr")
         try screen.tap("Devam Et")
         let saved = try XCTUnwrap(Int(ProcessInfo.processInfo.environment["SON_SIGORTA_SAVED_PROGRESS"] ?? ""))
         let resumed = try screen.wait("restored bakery order or its first payment") {
@@ -140,7 +140,7 @@ final class AcceptanceTests: XCTestCase {
 
     @MainActor
     func testOptionalShop() throws {
-        let screen = launch("tr")
+        let screen = try launch("tr")
         try screen.tap("Mağaza")
         _ = try screen.waitFor("App Store")
         _ = try screen.waitFor("250 Kasa Parası")
@@ -151,7 +151,7 @@ final class AcceptanceTests: XCTestCase {
 
     @MainActor
     func testFreshEnglish() throws {
-        let screen = launch("tr")
+        let screen = try launch("tr")
         try english(screen)
         try screen.tap("New Game")
         try powerBakery(screen, title: "Plane Tree District", bakery: "Bakery 3")
@@ -201,10 +201,14 @@ final class AcceptanceTests: XCTestCase {
     }
 
     @MainActor
-    private func launch(_ language: String) -> GameScreen {
+    private func launch(_ language: String) throws -> GameScreen {
         let screen = GameScreen(app: XCUIApplication(bundleIdentifier: gameID))
         screen.app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "tr" ? "tr_TR" : "en_US"]
         screen.app.launch()
+        // A fresh installation may still show the engine splash after XCTest reports the process idle.
+        _ = try screen.wait("Son Sigorta main menu after launching", for: 90) {
+            $0.find("Yeni Oyun") != nil || $0.find("New Game") != nil
+        }
         return screen
     }
 
@@ -216,7 +220,7 @@ final class AcceptanceTests: XCTestCase {
 
     @MainActor
     private func prepared() throws -> GameScreen {
-        let screen = launch("tr")
+        let screen = try launch("tr")
         try screen.tap("Devam Et")
         return screen
     }
