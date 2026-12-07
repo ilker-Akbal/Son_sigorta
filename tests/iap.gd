@@ -4,6 +4,8 @@ const Shop = preload("res://sim/iap_shop.gd")
 const Session = preload("res://sim/session.gd")
 const Ledger = preload("res://sim/iap_ledger.gd")
 const Provider = preload("res://sim/store_provider.gd")
+const Play = preload("res://sim/store_android.gd")
+const Billing = preload("res://addons/GodotGooglePlayBilling/BillingClient.gd")
 const CASH := "com.sonsigorta.game.cash250"
 const COPPER := "com.sonsigorta.game.theme_copper"
 const NIGHT := "com.sonsigorta.game.theme_night"
@@ -24,14 +26,26 @@ class SimulatedStore extends Provider:
 	func finish(id: String, sku: String, cash: bool) -> void:
 		finishes.append([id, sku, cash])
 	func receipt(id: String, sku: String, intent: String, refund := false, restored := false) -> void:
-		store_event.emit({"event": "verified", "id": id, "sku": sku, "intent": intent,
-			"revoked": refund, "restored": restored})
+		_verified_receipt = {"id": id, "sku": sku, "intent": intent, "revoked": refund, "restored": restored}
+		store_event.emit({"event": "verified"})
 	func outcome(result: String) -> void:
 		store_event.emit({"event": "status", "state": result, "intent": last_intent})
 
 class TestShop extends Shop:
 	func _make_provider() -> Provider:
 		return SimulatedStore.new()
+
+class TestBillingClient extends Billing:
+	var acknowledgements := []
+	var consumptions := []
+	func is_ready() -> bool:
+		return true
+	func acknowledge_purchase(token: String):
+		acknowledgements.append(token)
+	func consume_purchase(token: String):
+		consumptions.append(token)
+	func end_connection() -> void:
+		pass
 
 var failures: Array[String] = []
 var storage: DirAccess
@@ -57,8 +71,10 @@ func _run() -> void:
 	_expect(not shop.can_buy(CASH) and shop.can_buy(COPPER), "first transfer gates only cash")
 	_week_after_transfer()
 	_transactions()
+	_active_shift_delivery()
 	_ownership()
 	_held_for_district()
+	_android_adapter()
 	await _normal_ui()
 	for failure in failures:
 		push_error(failure)
@@ -169,6 +185,8 @@ func _transactions() -> void:
 	session.game.state.saved_wards.erase("cinar")
 	_expect(session.apply("language", "en"), "persist changed district")
 	var current: Dictionary = session.game.state.ward.duplicate(true)
+	mock.store_event.emit({"event": "verified", "id": "invented", "sku": CASH, "intent": intent, "revoked": false})
+	_expect(session.game.state.shop.receipts.is_empty() and session.game.state.saved_wards.market.cash == cash, "a public notification cannot manufacture a store receipt")
 	mock.receipt("receipt-1", CASH, "wrong")
 	_expect(shop.status == "unmatched" and mock.finishes.is_empty(), "unknown intent cannot finish or credit")
 	mock.receipt("receipt-1", NIGHT, intent)
@@ -243,6 +261,57 @@ func _ownership() -> void:
 	mock.receipt("theme-2", COPPER, "")
 	_expect(session.apply("shop_theme", COPPER) and mock.finishes.back() == ["theme-2", COPPER, false], "distinct repurchase restores entitlement and uses non-consumable finalization")
 	_expect(session.apply("new") and session.game.state.shop.selected == COPPER, "new game retains purchased theme")
+
+
+func _active_shift_delivery() -> void:
+	_week_after_transfer()
+	_expect(session.apply("tick"), "real active shift at purchase start")
+	var sku := "com.sonsigorta.game.cash750"
+	shop.buy(sku)
+	var intent := mock.last_intent
+	_expect(session.apply("tick"), "game advances independently while waiting")
+	var active: Dictionary = session.game.state.ward.active.duplicate(true)
+	var profile: Dictionary = session.game.state.profile.duplicate(true)
+	var credits: int = session.game.state.ward.cash
+	mock.receipt("active-shift", sku, intent)
+	_expect(session.game.state.ward.cash == credits + 750 and session.game.state.ward.active == active and session.game.state.profile == profile, "cash alters only the wallet and ledger")
+	shop.open()
+	sku = "com.sonsigorta.game.cash2000"
+	shop.buy(sku)
+	mock.receipt("large-pack", sku, mock.last_intent)
+	_expect(session.game.state.ward.cash == credits + 2750 and session.game.state.ward.active == active, "largest pack grants exactly 2000")
+
+
+func _android_adapter() -> void:
+	var adapter := Play.new()
+	var client := TestBillingClient.new()
+	adapter.add_child(client)
+	adapter._client = client
+	adapter._kinds = {CASH: "consumable", COPPER: "non_consumable"}
+	var events := []
+	adapter.store_event.connect(func(event: Dictionary) -> void: events.append(event))
+	var item := {"package_name": "com.sonsigorta.game", "product_ids": PackedStringArray([CASH]),
+		"quantity": 1, "purchase_token": "synthetic", "purchase_state": Billing.PurchaseState.PENDING,
+		"is_acknowledged": false}
+	adapter._purchases({"response_code": 0, "purchases": [item]}, false)
+	_expect(events.back().state == "pending", "native Play PENDING does not verify or deliver")
+	item.purchase_state = Billing.PurchaseState.PURCHASED
+	adapter._purchases({"response_code": 0, "purchases": [item]}, false)
+	_expect(events.back().state == "blocked" and client.consumptions.is_empty(), "PURCHASED alone cannot grant or consume")
+	adapter._purchases({"response_code": 1}, false)
+	_expect(events.back().state == "cancelled", "native Play cancellation mapped")
+	adapter._purchases({"response_code": 12}, true)
+	_expect(events.back().state == "offline", "offline query cannot clear entitlements")
+	adapter.finish("cash-token", CASH, true)
+	adapter.finish("cash-token", CASH, true)
+	adapter.finish("theme-token", COPPER, false)
+	adapter._finished({"token": "theme-token", "response_code": 0})
+	adapter.finish("theme-token", COPPER, false)
+	_expect(client.consumptions == ["cash-token"] and client.acknowledgements == ["theme-token"], "consume and acknowledge routed by type and suppressed while in flight")
+	adapter._finished({"token": "cash-token", "response_code": 12})
+	adapter.finish("cash-token", CASH, true)
+	_expect(client.consumptions.size() == 2, "failed Play finalization can be retried")
+	adapter.free()
 
 
 func _held_for_district() -> void:

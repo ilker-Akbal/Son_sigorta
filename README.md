@@ -2,7 +2,11 @@
 
 Son Sigorta, bir mahallenin elektrik şebekesini yönettiğin dikey ekranlı bir 2D oyundur. Dört mahallelik kampanya Çınar’daki ilk ekmek siparişinden Sanayi Bölgesi’nde Çift Vardiya’ya uzanır. Son final Şebeke Ustası rozetini ve serbest mahalle dönüşünü açar. Oyun Godot 4.7.2 ve GDScript ile geliştirildi. Ayarlardan Türkçe veya İngilizce seçilebilir.
 
-## 1.0.0 RC1
+## 1.0.0 RC2
+
+İsteğe bağlı Mağaza üç kasa paketi ve iki görsel tema içerir. Gerçek ödemeler kapalıdır. Onay bekleyen fiyatlar ve inceleme görselleri ürün matrisinde listelenir. [Ürün kataloğu](IAP_PRODUCT_CATALOG.md) · [Yayın kontrol listesi](IAP_RELEASE_CHECKLIST.md) · [Satın alma testleri](IAP_TEST_REPORT.md)
+
+## 1.0.0 RC1 dağıtımı
 
 Windows x64 ZIP’ini yeni bir klasöre çıkar ve içindeki `SonSigorta.exe`yi aç. Android release AAB’si yerel doğrulamadan geçti ve upload imzası bekliyor. Pixel 8 APK seti yerel test imzalıdır. 0.5.0’dan kayıt yükseltmesinde aynı debug sertifikasını kullanan QA APK’sı gerekir.
 
@@ -66,16 +70,20 @@ $godot = 'C:\Dev\Godot\Godot_v4.7.2-stable_win64_console.exe'
 & $godot --headless --fixed-fps 60 --path . --script res://tests/campaign_ui.gd
 & $godot --headless --fixed-fps 60 --path . --script res://tests/phase4.gd
 & $godot --headless --fixed-fps 60 --path . --script res://tests/phase5.gd
-$release = 'build/releases/1.0.0-RC1'
+& $godot --headless --fixed-fps 60 --path . --script res://tests/iap.gd
+python -B -m unittest discover -s tests -p test_play_verifier.py
+python -B release/iap_catalog.py
+$release = 'build/releases/1.0.0-RC2'
 New-Item -ItemType Directory -Force -Path "$release/windows", "$release/android" | Out-Null
-& $godot --headless --path . --export-release 'Windows RC1' "$release/windows/SonSigorta.exe"
-& $godot --headless --path . --export-debug 'Android QA RC1' "$release/android/SonSigorta-1.0.0-RC1-QA-debug.apk"
-& $godot --headless --path . --export-release 'Android Release RC1' "$release/android/SonSigorta-1.0.0-RC1-unsigned.aab"
+& $godot --headless --path . --export-release 'Windows RC2' "$release/windows/SonSigorta.exe"
+& $godot --headless --path . --export-debug 'Android QA RC2' "$release/android/SonSigorta-QA.apk"
+& $godot --headless --path . --export-debug 'Android Release RC2' "$release/android/debug.aab"
+& $godot --headless --path . --export-release 'Android Release RC2' "$release/android/release.aab"
 ```
 
 Godot 4.7.2 dışa aktarma şablonlarını kur. Android için editöre JDK 17 ve SDK yolunu göster. Release AAB, Godot’un **Install Android Build Template** komutuyla kurulan Gradle şablonunu, Android API 36, Build Tools 36.1.0 ve NDK 29.0.14206865’i kullanır. ZIP şablonunu elle açarsan editörün Android kaynaklarına içe aktarma yan dosyaları yazmaması için `android/.gdignore` dosyasını oluştur. QA APK’sını yerel debug anahtarı imzalar. [Android dışa aktarma kılavuzu](https://docs.godotengine.org/en/4.7/tutorials/export/exporting_for_android.html) · [AAB doğrulaması ve imza](build/releases/1.0.0-RC1/android/ANDROID_DOGRULAMA.md)
 
-Simülasyon testleri geçici kayıt diziniyle çalışır. Masaüstünde izole bir profil açmak için `SON_SIGORTA_TEST_SAVE_DIR` ortam değişkenini boş bir mutlak dizine ayarla. Normal kayıt Godot’un `user://` dizinindeki iki V3 yuvasını kullanır. Android 1.0.0 sürüm kodu 6 ve paket kimliği `com.sonsigorta.game` ile mevcut V3 biçimini okur.
+Simülasyon testleri geçici kayıt diziniyle çalışır. Masaüstünde izole bir profil açmak için `SON_SIGORTA_TEST_SAVE_DIR` ortam değişkenini boş bir mutlak dizine ayarla. Oyun `user://` dizinindeki iki yuvayı kullanır. RC2, V1–V3 kayıtlarını V4’e geçirir. Android 1.0.0 sürüm kodu 7, paket kimliği `com.sonsigorta.game`.
 
 Mahalleler, işler, ekipmanlar ve fiyatlar [data/grid.json](data/grid.json) dosyasında, TR/EN metinleri [data/strings.json](data/strings.json) dosyasındadır. [Faz 5 raporu](FAZ5_RAPORU.md) · [Faz 4 raporu](FAZ4_RAPORU.md) · [Faz 3 raporu](FAZ3_RAPORU.md) · [Faz 2 teslimi](FAZ2_RAPORU.md) · [Faz 1 teslimi](FAZ1_RAPORU.md) · [Yol haritası](ROADMAP.md)
 

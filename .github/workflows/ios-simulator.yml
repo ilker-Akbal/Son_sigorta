@@ -33,6 +33,8 @@ jobs:
         run: bash release/ios/runner.sh godot
       - name: Verify XCTest touch input, screenshot capture and PNG export
         run: bash release/ios/runner.sh probe
+      - name: Verify local StoreKit transactions, finish, restore and refund
+        run: bash release/ios/runner.sh local-store
       - name: Restore the matching Godot simulator libraries
         id: simulator-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4

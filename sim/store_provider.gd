@@ -6,6 +6,13 @@ signal store_event(message: Dictionary)
 var market := "desktop"
 var checkout := false
 var installation := ""
+var _verified_receipt := {}
+
+
+func take_verified() -> Dictionary:
+	var receipt := _verified_receipt
+	_verified_receipt = {}
+	return receipt
 
 
 func start(_kinds: Dictionary) -> void:

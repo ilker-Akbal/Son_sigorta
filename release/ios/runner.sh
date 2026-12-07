@@ -77,6 +77,7 @@ install_tools() {
 
 regressions() {
     local test
+    python3 -B release/iap_catalog.py
     "$godot" --headless --path "$root" --editor --import --quit 2>&1 | tee "$evidence/import.log"
     "$godot" --headless --path "$root" --check-only --script res://release/ios/check_save.gd
     python3 -B -m unittest discover -s tests -p test_play_verifier.py -v 2>&1 | tee "$evidence/play-verifier.log"
@@ -125,6 +126,8 @@ probe() {
     IFS=$'\t' read -r label model phone runtime width height < "$devices"
     mkdir -p "$harness"
     cp "$root/release/ios/acceptance/"* "$harness/"
+    cp "$root/release/ios/storekit/StoreBridge.swift" "$root/data/iap_products.json" "$harness/"
+    python3 "$root/release/ios/storekit/local_fixture.py" "$harness/iap_products.json" "$harness/LocalProducts.storekit"
     (cd "$harness" && "$tools/xcodegen/bin/xcodegen" generate)
     project="$harness/SonSigortaAcceptance.xcodeproj"
     xcrun swiftc "$root/release/ios/opaque_png.swift" -o "$tools/opaque_png"
@@ -137,6 +140,16 @@ probe() {
     boot_phone "$phone" 2>&1 | tee "$evidence/$label-boot.log"
     ui_test "$phone" "$label" testHarnessProbe
     pngs "$label" testHarnessProbe "$width" "$height" "$evidence/preflight" probe-touch
+}
+
+local_store() {
+    local label model phone runtime width height
+    IFS=$'\t' read -r label model phone runtime width height < "$devices"
+    xcodebuild test -project "$harness/SonSigortaAcceptance.xcodeproj" -scheme StoreProof \
+        -destination "id=$phone" -derivedDataPath "$scratch/storekit-tests" -parallel-testing-enabled NO \
+        CODE_SIGNING_ALLOWED=NO -resultBundlePath "$scratch/storekit.xcresult" 2>&1 | tee "$evidence/storekit-local.log"
+    # This temporary StoreKitTest host shares the game's ID only on the disposable simulator.
+    xcrun simctl uninstall "$phone" "$bundle"
 }
 
 save_proof() {
@@ -251,6 +264,7 @@ case "${1:-}" in
     tools) install_tools ;;
     godot) regressions ;;
     probe) probe ;;
+    local-store) local_store ;;
     game) game ;;
     *) printf 'Usage: %s inventory|tools|godot|probe|game\n' "$0" >&2; exit 2 ;;
 esac

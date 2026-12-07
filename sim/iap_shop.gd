@@ -97,13 +97,17 @@ func _on_store_event(event: Dictionary) -> void:
 			if id == _launching or status in ["pending", "offline"]:
 				_launching = ""
 		"verified":
-			_receive(event)
+			_receive()
 		"ownership":
 			_reconcile(event.ids)
 	changed.emit()
 
 
-func _receive(event: Dictionary) -> void:
+func _receive() -> void:
+	# The notification has no authority. Only a result read from the store adapter can grant.
+	var event := provider.take_verified()
+	if event.is_empty():
+		return
 	var sku: String = event.get("sku", "")
 	var id: String = event.get("id", "")
 	var intent_id: String = event.get("intent", "")

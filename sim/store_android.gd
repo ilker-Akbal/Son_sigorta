@@ -13,6 +13,7 @@ var _launch := ""
 var _checking := {}
 var _finishing := {}
 var _acknowledged := {}
+var _settled := {}
 var _reconnect: Timer
 
 
@@ -46,6 +47,7 @@ func _connect_if_needed() -> void:
 
 func _connected() -> void:
 	checkout = CHECKOUT_APPROVED and VERIFY_URL.begins_with("https://")
+	_reconnect.wait_time = 5
 	store_event.emit({"event": "ready", "market": market, "checkout": checkout})
 	refresh()
 	restore()
@@ -54,9 +56,11 @@ func _connected() -> void:
 func _offline() -> void:
 	checkout = false
 	_offers.clear()
+	_finishing.clear()
 	store_event.emit({"event": "status", "state": "offline"})
-	if _reconnect:
+	if _reconnect and _reconnect.is_stopped():
 		_reconnect.start()
+		_reconnect.wait_time = minf(60.0, _reconnect.wait_time * 2)
 
 
 func refresh() -> void:
@@ -77,7 +81,7 @@ func _products(response: Dictionary) -> void:
 		if not _kinds.has(item.product_id) or item.product_type != "inapp":
 			continue
 		for offer: Dictionary in (item.one_time_purchase_offer_details_list if item.one_time_purchase_offer_details_list != null else []):
-			if offer.offer_id == null and offer.rental_details == null and not str(offer.formatted_price).is_empty():
+			if offer.offer_id == null and offer.rental_details == null and offer.formatted_price is String and not offer.formatted_price.is_empty():
 				_offers[item.product_id] = str(offer.purchase_option_id) if offer.purchase_option_id != null else ""
 				prices[item.product_id] = offer.formatted_price
 				break
@@ -125,7 +129,8 @@ func _purchases(response: Dictionary, query: bool) -> void:
 		if item.purchase_state != Client.PurchaseState.PURCHASED:
 			continue
 		active.append(token)
-		_acknowledged[token] = item.is_acknowledged
+		if _kinds[sku] == "non_consumable":
+			_acknowledged[token] = item.is_acknowledged
 		if VERIFY_URL.begins_with("https://"):
 			_verify(token, sku)
 		else:
@@ -160,8 +165,9 @@ func _verify(token: String, sku: String) -> void:
 		if receipt.get("state") == "settled":
 			return
 		if receipt.get("state") in ["purchased", "revoked"] and receipt.get("intent") is String:
-			store_event.emit({"event": "verified", "id": token, "sku": sku, "intent": receipt.intent,
-				"revoked": receipt.state == "revoked", "restored": false})
+			_verified_receipt = {"id": token, "sku": sku, "intent": receipt.intent,
+				"revoked": receipt.state == "revoked", "restored": false}
+			store_event.emit({"event": "verified"})
 		else:
 			store_event.emit({"event": "status", "state": "pending" if receipt.get("state") == "pending" else "failed"})
 	)
@@ -187,11 +193,11 @@ func resume() -> void:
 
 
 func finish(id: String, _sku: String, consumable: bool) -> void:
-	if not _client or not _client.is_ready() or _finishing.has(id):
+	if not _client or not _client.is_ready() or _finishing.has(id) or _settled.has(id.sha256_text()):
 		return
 	if not consumable and _acknowledged.get(id, false):
 		return
-	_finishing[id] = true
+	_finishing[id] = consumable
 	if consumable:
 		_client.consume_purchase(id)
 	else:
@@ -200,9 +206,12 @@ func finish(id: String, _sku: String, consumable: bool) -> void:
 
 func _finished(result: Dictionary) -> void:
 	var token: String = result.get("token", "")
+	var consumed: bool = _finishing.get(token, false)
 	_finishing.erase(token)
-	if result.get("response_code") == Client.BillingResponseCode.OK:
-		_acknowledged[token] = true
+	var code: int = result.get("response_code", -1)
+	if code == Client.BillingResponseCode.OK or (consumed and code == Client.BillingResponseCode.ITEM_NOT_OWNED):
+		_settled[token.sha256_text()] = true
+		_acknowledged.erase(token)
 	else:
 		store_event.emit({"event": "status", "state": "offline"})
 

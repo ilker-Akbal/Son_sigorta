@@ -48,6 +48,10 @@ func _process(delta: float) -> void:
 	_elapsed = 0
 	var events: Array = JSON.parse_string(_bridge.drain())
 	for event: Dictionary in events:
+		if event.event == "verified":
+			_verified_receipt = event
+			store_event.emit({"event": "verified"})
+			continue
 		if event.event == "ready":
 			checkout = event.checkout
 		store_event.emit(event)

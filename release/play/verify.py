@@ -118,3 +118,15 @@ class Verifier:
             status = "503 Service Unavailable"
         start_response(status, [("Content-Type", "application/json"), ("Cache-Control", "no-store")])
         return [json.dumps(body).encode()]
+
+
+if __name__ == "__main__":
+    import argparse
+    from wsgiref.simple_server import make_server
+
+    parser = argparse.ArgumentParser(description="Run the license-test verifier on loopback.")
+    parser.add_argument("database", type=Path)
+    parser.add_argument("--port", type=int, default=8080)
+    args = parser.parse_args()
+    with make_server("127.0.0.1", args.port, Verifier(args.database)) as server:
+        server.serve_forever()

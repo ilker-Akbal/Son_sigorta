@@ -27,7 +27,11 @@ private final class Mailbox: @unchecked Sendable {
 private final class StoreBridge {
     static let shared = StoreBridge()
     // RC2 cannot charge a storefront. Enabling checkout requires a reviewed source change.
+    #if SON_SIGORTA_STOREKIT_TEST && targetEnvironment(simulator)
+    static let checkoutEnabled = true
+    #else
     static let checkoutEnabled = false
+    #endif
     private var kinds = [String: String]()
     private var products = [String: Product]()
     private var outstanding = [String: Transaction]()
@@ -46,6 +50,14 @@ private final class StoreBridge {
             Mailbox.shared.send(["event": "ready", "market": "ios", "checkout": Self.checkoutEnabled])
             for await result in Transaction.unfinished { _ = deliver(result) }
             await entitlements(reconcile: false)
+            // A refund can occur while the process is stopped. A missing/offline result
+            // alone is insufficient to withdraw a cached theme.
+            for (sku, kind) in kinds where kind == "non_consumable" {
+                if let result = await Transaction.latest(for: sku),
+                   case .verified(let tx) = result, tx.revocationDate != nil {
+                    _ = deliver(result, restored: true)
+                }
+            }
         case "catalog":
             do {
                 let found = try await Product.products(for: Array(kinds.keys))
