@@ -7,10 +7,29 @@ permissions:
   contents: read
 
 concurrency:
-  group: son-sigorta-ios-simulator
+  group: son-sigorta-ios-simulator-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  storekit:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Inventory Xcode and available StoreKitTest simulators
+        run: bash release/ios/runner.sh inventory
+      - name: Verify local StoreKit transactions, finish, restore and refund
+        run: bash release/ios/runner.sh local-store
+      - name: Retain StoreKit test results and tool versions
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: son-sigorta-storekit-${{ github.run_id }}
+          path: build/ios-acceptance/evidence/
+          if-no-files-found: error
+          retention-days: 14
   iphone:
     runs-on: macos-26
     timeout-minutes: 60
@@ -25,6 +44,10 @@ jobs:
           echo "toolchain=$(xcodebuild -version | awk '/Build version/ {print $3}')-$(xcrun --sdk iphonesimulator --show-sdk-build-version)" >> "$GITHUB_OUTPUT"
       - name: Verify and install Godot 4.7.2 and the UI test tools
         run: bash release/ios/runner.sh tools
+      - name: Compile the StoreKit 2 adapter for simulator and iOS 15 device
+        run: |
+          python3 release/ios/storekit/build.py "$RUNNER_TEMP/son-storekit-simulator" iphonesimulator
+          python3 release/ios/storekit/build.py "$RUNNER_TEMP/son-storekit-device" iphoneos
       - name: Run Godot regressions and prepare local test scenes
         run: bash release/ios/runner.sh godot
       - name: Verify XCTest touch input, screenshot capture and PNG export
@@ -39,6 +62,7 @@ jobs:
         env:
           SON_SIGORTA_APPLE_TEAM_ID: ${{ vars.SON_SIGORTA_APPLE_TEAM_ID || secrets.SON_SIGORTA_APPLE_TEAM_ID }}
           SON_SIGORTA_SIM_ENGINE_CACHE: ${{ github.workspace }}/build/ios-simulator-libraries
+          SON_SIGORTA_BUILT_SIM_STOREKIT: ${{ runner.temp }}/son-storekit-simulator
         run: bash release/ios/runner.sh game
       - name: Cache the source-built simulator libraries
         if: ${{ !cancelled() && steps.simulator-cache.outputs.cache-hit != 'true' && hashFiles('build/ios-simulator-libraries/libgodot.ios.template_release.arm64.simulator.a') != '' && hashFiles('build/ios-simulator-libraries/libgodot_camera.ios.template_release.arm64.simulator.a') != '' }}

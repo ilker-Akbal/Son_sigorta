@@ -40,21 +40,27 @@ fetch() {
     printf '%s  %s\n' "$hash" "$file" | shasum -a 256 -c -
 }
 
+install_xcodegen() {
+    mkdir -p "$tools"
+    fetch "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.zip" \
+        ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53 "$tools/xcodegen.zip"
+    ditto -x -k "$tools/xcodegen.zip" "$tools"
+    rm -- "$tools/xcodegen.zip"
+}
+
 install_tools() {
-    local engine templates xcodegen base installed library entry slices
+    local engine templates base installed library entry slices
     base="https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable"
     engine=Godot_v4.7.2-stable_macos.universal.zip
     templates=Godot_v4.7.2-stable_export_templates.tpz
-    xcodegen=xcodegen.zip
     installed="$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
     mkdir -p "$tools" "$installed"
     fetch "$base/$engine" c58a24e31d720be9d62f60cb5627c4e695fb72f21b0cfe1bc9ccaa9a3b3ba63e "$tools/$engine"
     fetch "$base/$templates" f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011 "$tools/$templates"
-    fetch "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/$xcodegen" ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53 "$tools/$xcodegen"
+    install_xcodegen
     ditto -x -k "$tools/$engine" "$tools"
-    ditto -x -k "$tools/$xcodegen" "$tools"
     unzip -p "$tools/$templates" templates/ios.zip > "$installed/ios.zip"
-    rm -- "$tools/$engine" "$tools/$templates" "$tools/$xcodegen"
+    rm -- "$tools/$engine" "$tools/$templates"
     test "$("$godot" --version)" = 4.7.2.stable.official.ed1daf0bf
     {
         "$godot" --version
@@ -77,9 +83,11 @@ install_tools() {
 
 regressions() {
     local test
+    python3 -B release/iap_catalog.py
     "$godot" --headless --path "$root" --editor --import --quit 2>&1 | tee "$evidence/import.log"
     "$godot" --headless --path "$root" --check-only --script res://release/ios/check_save.gd
-    for test in phase1 phase2 phase3 phase4 phase5; do
+    python3 -B -m unittest discover -s tests -p test_play_verifier.py -v 2>&1 | tee "$evidence/play-verifier.log"
+    for test in phase1 phase2 phase3 phase4 phase5 iap; do
         "$godot" --headless --fixed-fps 60 --path "$root" --script "res://tests/$test.gd" 2>&1 | tee "$evidence/$test.log"
     done
     "$godot" --headless --fixed-fps 60 --path "$root" --script res://tests/campaign_ui.gd \
@@ -119,12 +127,18 @@ pngs() {
         "$width" "$height" "$@" | tee -a "$evidence/$label-pngs.txt"
 }
 
+prepare_harness() {
+    mkdir -p "$harness"
+    cp "$root/release/ios/acceptance/"* "$harness/"
+    cp "$root/release/ios/storekit/StoreBridge.swift" "$root/data/iap_products.json" "$harness/"
+    python3 "$root/release/ios/storekit/local_fixture.py" "$harness/iap_products.json" "$harness/LocalProducts.storekit"
+    (cd "$harness" && "$tools/xcodegen/bin/xcodegen" generate)
+}
+
 probe() {
     local label model phone runtime width height project xctestrun
     IFS=$'\t' read -r label model phone runtime width height < "$devices"
-    mkdir -p "$harness"
-    cp "$root/release/ios/acceptance/"* "$harness/"
-    (cd "$harness" && "$tools/xcodegen/bin/xcodegen" generate)
+    prepare_harness
     project="$harness/SonSigortaAcceptance.xcodeproj"
     xcrun swiftc "$root/release/ios/opaque_png.swift" -o "$tools/opaque_png"
     xcodebuild build-for-testing -project "$project" -scheme Acceptance -configuration Debug \
@@ -136,6 +150,28 @@ probe() {
     boot_phone "$phone" 2>&1 | tee "$evidence/$label-boot.log"
     ui_test "$phone" "$label" testHarnessProbe
     pngs "$label" testHarnessProbe "$width" "$height" "$evidence/preflight" probe-touch
+}
+
+local_store() {
+    local label model phone runtime width height compatible
+    IFS=$'\t' read -r label model phone runtime width height < "$devices"
+    compatible="$scratch/storekit-phones.tsv"
+    # FB22237318 prevents command-line StoreKitTest on affected simulator runtimes.
+    if [[ "$runtime" == 26.[345]* && -d /Applications/Xcode_26.2.app/Contents/Developer ]] \
+            && python3 "$support" devices "$scratch/devices.json" 26.2 > "$compatible" \
+            && grep -Fq $'\t26.2\t' "$compatible"; then
+        export DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer
+        IFS=$'\t' read -r label model phone runtime width height < "$compatible"
+    fi
+    install_xcodegen
+    prepare_harness
+    { xcodebuild -version; printf 'iPhone 17 Pro, iOS %s, SDK %s\n' "$runtime" "$(xcrun --sdk iphonesimulator --show-sdk-version)"; } \
+        | tee "$evidence/storekit-$runtime-environment.txt"
+    boot_phone "$phone"
+    xcodebuild test -project "$harness/SonSigortaAcceptance.xcodeproj" -scheme StoreProof \
+        -destination "id=$phone" -derivedDataPath "$scratch/storekit-$runtime" -parallel-testing-enabled NO \
+        CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
+        -resultBundlePath "$scratch/storekit-$runtime.xcresult" 2>&1 | tee "$evidence/storekit-$runtime.log"
 }
 
 save_proof() {
@@ -177,15 +213,19 @@ play_phone() {
     mkdir -p "$results"
     boot_phone "$phone"
     xcrun simctl install "$phone" "$app"
+    ui_test "$phone" "$label" testOptionalShop
+    pngs "$label" testOptionalShop "$width" "$height" "$results" shop-tr
     ui_test "$phone" "$label" testFreshTurkishAndSave
-    save_proof "$phone" active | tee "$results/saved-active-v3.txt"
-    pass_saved_progress "$results/saved-active-v3.txt"
+    save_proof "$phone" active | tee "$results/saved-active-v4.txt"
+    pass_saved_progress "$results/saved-active-v4.txt"
     pngs "$label" testFreshTurkishAndSave "$width" "$height" "$results" menu-tr active-paused-tr
     pngs "$label" testFreshTurkishAndSave "$width" "$height" "$captures/tr-TR" tr-01-cinar
 
     ui_test "$phone" "$label" testResumeAndFirstPayment
-    save_proof "$phone" paid | tee "$results/first-payment-v3.txt"
-    pngs "$label" testResumeAndFirstPayment "$width" "$height" "$results" resumed-active-tr first-100-tr
+    save_proof "$phone" paid | tee "$results/first-payment-v4.txt"
+    python3 "$support" confirm-resume "$results/saved-active-v4.txt" "$results/first-payment-v4.txt" \
+        | tee "$results/resumed-order.txt"
+    pngs "$label" testResumeAndFirstPayment "$width" "$height" "$results" after-continue-tr first-100-tr
 
     # This test device belongs to the ephemeral hosted runner.
     xcrun simctl uninstall "$phone" "$bundle"
@@ -248,6 +288,7 @@ case "${1:-}" in
     tools) install_tools ;;
     godot) regressions ;;
     probe) probe ;;
+    local-store) local_store ;;
     game) game ;;
-    *) printf 'Usage: %s inventory|tools|godot|probe|game\n' "$0" >&2; exit 2 ;;
+    *) printf 'Usage: %s inventory|tools|godot|probe|local-store|game\n' "$0" >&2; exit 2 ;;
 esac

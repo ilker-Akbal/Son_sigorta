@@ -65,7 +65,7 @@ func _legacy(root: String) -> Dictionary:
 			_expect(ward.active.elapsed == 7 and ward.active.progress.lift == 1 and ward.cash == 50, "Pier resumes at second seven with 50 funds.")
 			_ticks(3)
 		_expect(session.game.state.ward.cash == 610 and session.game.next_milestone().job == "last_ferry", "Paid lift opens Last Ferry without another payment.")
-		print("v2 → v3: %s, 610 kasa, 5 prestij, Son Feribot açık." % label)
+		print("v2 → v%d: %s, 610 kasa, 5 prestij, Son Feribot açık." % [SaveStore.VERSION, label])
 	return session.game.state.duplicate(true)
 
 

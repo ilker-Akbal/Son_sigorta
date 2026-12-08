@@ -50,7 +50,7 @@ func _seed_market(completed: bool) -> void:
 	state.profile.completed = ["cinar", "market", "pier"] if completed else ["cinar"]
 	state.profile.finals = ["cinar", "market", "pier", "industry"] if completed else ["cinar"]
 	state.profile.campaign_badge = completed
-	_expect(screen.session.store.commit(state) == OK, "The unchanged V3 schema accepts older settings.")
+	_expect(screen.session.store.commit(state) == OK, "The current schema accepts older settings.")
 	screen._refresh()
 
 
@@ -76,7 +76,7 @@ func _settings_while_planning() -> void:
 		_expect(screen.sheets.dock.get_global_rect().encloses(confirm.get_global_rect()), "Large-text confirmation remains inside the viewport.")
 	_expect(screen.sheets.routing_draft == draft, "The unsaved routing proposal survives the settings sheet.")
 	await _button("Route_bakery_A", true)
-	print("V3 options and short layout: language, large type, ambience and reduced motion retain the draft and paused shift.")
+	print("Legacy options and short layout: language, large type, ambience and reduced motion retain the draft and paused shift.")
 
 
 func _capacity_event() -> void:

@@ -106,7 +106,7 @@ final class AcceptanceTests: XCTestCase {
 
     @MainActor
     func testFreshTurkishAndSave() throws {
-        let screen = launch("tr")
+        let screen = try launch("tr")
         keep(try screen.waitFor("Yeni Oyun"), as: "menu-tr")
         try screen.tap("Yeni Oyun")
         try powerBakery(screen, title: "Çınar Mahallesi", bakery: "Fırın 3")
@@ -121,21 +121,37 @@ final class AcceptanceTests: XCTestCase {
 
     @MainActor
     func testResumeAndFirstPayment() throws {
-        let screen = launch("tr")
+        let screen = try launch("tr")
         try screen.tap("Devam Et")
-        let resumed = try screen.wait("active bread restored", for: 5) { (1...5).contains($0.breadProgress ?? 0) }
-        let progress = try XCTUnwrap(resumed.breadProgress)
         let saved = try XCTUnwrap(Int(ProcessInfo.processInfo.environment["SON_SIGORTA_SAVED_PROGRESS"] ?? ""))
-        XCTAssertGreaterThanOrEqual(progress, saved)
-        keep(resumed, as: "resumed-active-tr")
-        print("Son Sigorta resumed bread progress: \(progress)/6")
+        let resumed = try screen.wait("restored bakery order or its first payment") {
+            (1...5).contains($0.breadProgress ?? 0) || $0.find("100", in: 0...0.25) != nil
+        }
+        if let progress = resumed.breadProgress, (1...5).contains(progress) {
+            XCTAssertGreaterThanOrEqual(progress, saved)
+            print("Son Sigorta resumed bread progress: \(progress)/6")
+        } else {
+            print("The saved \(saved)/6 order paid before the first post-Continue screenshot")
+        }
+        keep(resumed, as: "after-continue-tr")
         let paid = try screen.wait("100 funds in the wallet", for: 12) { $0.find("100", in: 0...0.25) != nil }
         keep(paid, as: "first-100-tr")
     }
 
     @MainActor
+    func testOptionalShop() throws {
+        let screen = try launch("tr")
+        try screen.tap("Mağaza")
+        _ = try screen.waitFor("App Store")
+        _ = try screen.waitFor("250 Kasa Parası")
+        keep(try screen.waitFor("Satın almaları geri yükle", in: 0.6...1), as: "shop-tr")
+        try screen.tap("Kapat", in: 0.7...1)
+        _ = try screen.waitFor("Yeni Oyun")
+    }
+
+    @MainActor
     func testFreshEnglish() throws {
-        let screen = launch("tr")
+        let screen = try launch("tr")
         try english(screen)
         try screen.tap("New Game")
         try powerBakery(screen, title: "Plane Tree District", bakery: "Bakery 3")
@@ -185,10 +201,14 @@ final class AcceptanceTests: XCTestCase {
     }
 
     @MainActor
-    private func launch(_ language: String) -> GameScreen {
+    private func launch(_ language: String) throws -> GameScreen {
         let screen = GameScreen(app: XCUIApplication(bundleIdentifier: gameID))
         screen.app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "tr" ? "tr_TR" : "en_US"]
         screen.app.launch()
+        // A fresh installation may still show the engine splash after XCTest reports the process idle.
+        _ = try screen.wait("Son Sigorta main menu after launching", for: 90) {
+            $0.find("Yeni Oyun") != nil || $0.find("New Game") != nil
+        }
         return screen
     }
 
@@ -200,7 +220,7 @@ final class AcceptanceTests: XCTestCase {
 
     @MainActor
     private func prepared() throws -> GameScreen {
-        let screen = launch("tr")
+        let screen = try launch("tr")
         try screen.tap("Devam Et")
         return screen
     }

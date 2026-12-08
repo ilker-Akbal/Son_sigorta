@@ -9,6 +9,7 @@ const Program = preload("res://sim/job_program.gd")
 const Map = preload("res://ui/neighborhood_map.gd")
 const Sheets = preload("res://ui/sheets.gd")
 const GridAudio = preload("res://ui/grid_audio.gd")
+const IAPShop = preload("res://sim/iap_shop.gd")
 
 var words := Words.new()
 var session: Session
@@ -40,6 +41,9 @@ var battery_level: ProgressBar
 var continue_button: Button
 var new_button: Button
 var settings_button: Button
+var shop_button: Button
+var shop: IAPShop
+var shop_parent := ""
 var menu_button: Button
 var workshop_button: Button
 var job_button: Button
@@ -77,11 +81,20 @@ func _ready() -> void:
 	play_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_build_menu()
 	_build_play()
+	shop = IAPShop.new()
+	shop.session = session
+	add_child(shop)
 	sheets = Sheets.new()
 	sheets.words = words
 	sheets.game = game
+	sheets.shop = shop
 	sheets.chosen.connect(_choose)
 	add_child(sheets)
+	shop.changed.connect(func() -> void:
+		if sheets.kind == "shop":
+			sheets.rebuild()
+		_refresh()
+	)
 	sheets.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	resized.connect(_fit)
 	_refresh()
@@ -163,6 +176,8 @@ func _build_menu() -> void:
 	page.add_child(continue_button)
 	page.add_child(new_button)
 	page.add_child(settings_button)
+	shop_button = Paint.button("", func() -> void: _choose("shop"), "quiet", 54)
+	page.add_child(shop_button)
 	_label(page, menu_labels, "notice", 14, Paint.GOLD, false, true)
 
 
@@ -336,6 +351,9 @@ func _build_battery(page: VBoxContainer) -> void:
 
 func _refresh() -> void:
 	words.language = game.state.profile.settings.language
+	var look: String = IAPShop.Ledger.products.get(game.state.shop.selected, {}).get("theme", "")
+	map.grid_theme = look
+	hero.grid_theme = look
 	feedback.configure(game.state.profile.settings, backgrounded or unfocused)
 	var scale := 1.23 if game.state.profile.settings.get("large_text", false) else 1.0
 	if Paint.text_scale != scale:
@@ -360,6 +378,7 @@ func _refresh_menu() -> void:
 	continue_button.text = words.text("continue")
 	new_button.text = words.text("new")
 	settings_button.text = words.text("settings")
+	shop_button.text = words.text("shop")
 	Paint.button_style(new_button, "quiet" if game.has_campaign() else "accent")
 	var notice := ""
 	if session.store.recovered:
@@ -752,6 +771,29 @@ func _refresh_battery(battery: Dictionary, grid: Dictionary) -> void:
 
 func _choose(action: String, value: Variant = "") -> void:
 	match action:
+		"shop":
+			shop_parent = sheets.kind
+			_open("shop")
+			shop.open()
+		"close_shop":
+			if shop_parent == "pause":
+				_open("pause")
+			else:
+				_choose("dismiss")
+		"shop_district":
+			shop.district = value
+			sheets.rebuild()
+		"shop_buy":
+			shop.buy(value)
+		"shop_restore":
+			shop.restore()
+		"shop_retry":
+			shop.provider.resume()
+			shop.open()
+		"shop_theme":
+			if _apply(action, value):
+				_refresh()
+				sheets.rebuild()
 		"continue":
 			_enter_game()
 		"start_new":
@@ -929,7 +971,10 @@ func _physics_process(_delta: float) -> void:
 func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_APPLICATION_PAUSED: backgrounded = true
-		NOTIFICATION_APPLICATION_RESUMED: backgrounded = false
+		NOTIFICATION_APPLICATION_RESUMED:
+			backgrounded = false
+			if is_node_ready():
+				shop.provider.resume()
 		NOTIFICATION_APPLICATION_FOCUS_OUT: unfocused = true
 		NOTIFICATION_APPLICATION_FOCUS_IN: unfocused = false
 		NOTIFICATION_WM_GO_BACK_REQUEST:
@@ -957,7 +1002,9 @@ func _go_back() -> void:
 		last_android_back = now
 	if sheets.kind == "save_error":
 		return
-	if sheets.kind == "purchase":
+	if sheets.kind == "shop":
+		_choose("close_shop")
+	elif sheets.kind == "purchase":
 		_open("workshop")
 	elif sheets.kind == "settings":
 		_choose("close_settings")

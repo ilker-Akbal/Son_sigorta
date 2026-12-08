@@ -8,6 +8,32 @@ settings:
     TARGETED_DEVICE_FAMILY: 1
     GENERATE_INFOPLIST_FILE: YES
 targets:
+  StoreProofHost:
+    type: application
+    platform: iOS
+    sources: [Host.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sonsigorta.game
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+  LocalStoreTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - LocalStoreTests.swift
+      - StoreBridge.swift
+      - path: LocalProducts.storekit
+        buildPhase: resources
+      - path: iap_products.json
+        buildPhase: resources
+    dependencies:
+      - target: StoreProofHost
+    settings:
+      base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: SON_SIGORTA_STOREKIT_TEST
+        PRODUCT_BUNDLE_IDENTIFIER: com.sonsigorta.game.localstoretests
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/StoreProofHost.app/StoreProofHost
+        BUNDLE_LOADER: $(TEST_HOST)
   AcceptanceHost:
     type: application
     platform: iOS
@@ -27,6 +53,18 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.sonsigorta.game.acceptanceuitests
         TEST_TARGET_NAME: AcceptanceHost
 schemes:
+  StoreProof:
+    build:
+      targets:
+        StoreProofHost: all
+        LocalStoreTests: [test]
+    run:
+      config: Debug
+      storeKitConfiguration: LocalProducts.storekit
+    test:
+      config: Debug
+      debugEnabled: false
+      targets: [LocalStoreTests]
   Acceptance:
     build:
       targets:
