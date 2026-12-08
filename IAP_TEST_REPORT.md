@@ -46,16 +46,24 @@ Yerel kanıt arşivi `build/releases/1.0.0-RC2/IAP-QA-kanitlari.zip` içinde alt
 
 Xcode’un yerel StoreKitTest oturumunda beş gerçek ürün kimliği sorgulandı. 250 Kasa Parası ve Bakır Hat Teması için köprü doğrulanmış işlem ve özgün satın alma niyetini döndürdü. İşlemler oyundan bitirme çağrısı gelinceye kadar `Transaction.unfinished` içinde kaldı. Geri yükleme yalnız Bakır temasını getirdi. XCTest aynı temanın iadesini başlattı ve doğrulanmış geri alma bildirimini aldı. Simülatöre özel, ücretsiz test oturumu kullanıldı. Yayın uygulamasında beş ürün hâlâ `price_pending`.
 
-Bu test iPhone 17 Pro’da iOS 26.2 ve Xcode 26.2 (17C52) ile geçti. Aynı makinedeki iOS 26.5 yerel test mağazası yapılandırma dosyasını açarken `SKInternalErrorDomain Code=3` verdi. Her iki günlüğü de içeren çalışma, mağaza testinden sonraki oyunda 5/6’dan gelen ödülün ilk ekran okumasından önce tamamlandığını gösterdi. [StoreKit sonuçları ve oyun günlüğü](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/47931034659) · [Apple hata kaydı](https://developer.apple.com/forums/thread/826971)
+Bu test iPhone 17 Pro’da iOS 26.2 ve Xcode 26.2 (17C52) ile `68b739f1ea84a36604ff53475491896161a2e33f` üzerinde geçti. iOS 26.5 yerel test mağazası yapılandırma dosyasını açarken `SKInternalErrorDomain Code=3` verdiği için satın alma testi 26.2 üzerinde ayrı bir macOS işinde çalışır. [StoreKit işlem günlüğü ve araç sürümleri](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/48168720271/artifacts/16221573188) · [Apple hata kaydı](https://developer.apple.com/forums/thread/826971)
 
-GitHub Actions üzerinde `6ba89da993654c341f9e9e753fdd330abc76142a` ile Release oyun iki iPhone’a kuruldu. macOS 26.7.2 arm64, Xcode 26.6 (17F113), iOS 26.5 SDK, XcodeGen 2.49.0 ve Godot 4.7.2 kullanıldı. StoreKit 2 köprüsü simülatör ve iOS 15 cihaz hedefi için derlendi. [Başarılı çalışma](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/47923498532)
+9 Aralık 2026 tarihli çalışmada (Türkiye saati) her iki iş de `68b739f1ea84a36604ff53475491896161a2e33f` üzerinde geçti. Oyun, macOS 26.7.2 arm64 üzerinde Godot 4.7.2, Xcode 26.6 (17F113), iOS 26.5 SDK ve XcodeGen 2.49.0 ile derlendi. StoreKit 2 köprüsü hem simülatör hem iOS 15 cihaz hedefi için derlendi. İki simülatöre kurulan Release uygulamasının mimarisi arm64, asgari iOS sürümü 15.0. [Başarılı Actions çalışması](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/48168720271)
 
-| iOS 26.5 simülatörü | Opak RGB, dikey | Kayıt anı | Devam Et sonrası |
-| --- | --- | --- | --- |
-| iPhone 17 Pro | 1206 × 2622 | 7 saniye, 3/6 ekmek, kasa 0 | İlk sipariş ödülü 100, kasa 100 |
-| iPhone 17 Pro Max | 1320 × 2868 | 7 saniye, 5/6 ekmek, kasa 0 | İlk sipariş ödülü 100, kasa 100 |
+| iOS 26.5 simülatörü | PNG boyutu | Kapatmadan önce | Devam Et sonrası ilk görüntü | Tamamlanan sipariş |
+| --- | --- | --- | --- | --- |
+| iPhone 17 Pro | 1206 × 2622 | 9 saniye, 5/6 ekmek, kasa 0 | Fırın 5/6, kasa 0 | 10. saniyede 6/6, kasa 100 |
+| iPhone 17 Pro Max | 1320 × 2868 | 9 saniye, 5/6 ekmek, kasa 0 | İlk sipariş tamamlanmış, kasa 100 | 10. saniyede 6/6, kasa 100 |
 
-XCTest Türkçe ana menüden mağazayı açtı. Yerel köprüden gelen App Store durumu, 250 Kasa Parası satırı, geri yükleme düğmesi ve ana menüye dönüş ekranda doğrulandı. Yeni Oyun, fırın şalteri, kaydetme, süreç sonlandırma ve Devam Et normal oyun girdileriyle yürütüldü. Pazar, İskele ve Sanayi görüntüleri için yalnız simülatöre test kaydı kondu. İngilizce büyük yazıda A/B hat seçimi, alt onay düğmesi ve oyuna dönüş kontrol edildi. [Ekran görüntüleri ve günlükler](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/47923498532/artifacts/16107183905) · [Dört mahallenin TR/EN oyun görüntüleri](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/47923498532/artifacts/16108606507)
+XCTest Türkçe ana menüden Mağaza’yı açtı. App Store ibaresi, 250 Kasa Parası, geri yükleme düğmesi ve ana menüye dönüş doğrulandı. Ardından Yeni Oyun ile Çınar’a girildi, fırının şalteri açıldı ve aktif vardiya oyun menüsünden kaydedildi. Süreç sonlandırılıp oyun yeniden açıldı. İki cihazda da V4 kayıt sıra numarası 11’den 12’ye ilerledi ve ilk sipariş kasaya tam bir kez 100 oyun parası ekledi. Pro Max’te ödeme, Devam Et sonrasındaki ilk görüntü alınırken tamamlanmıştı. Kalan bir saniye ve tek ödül her iki cihazın disk kaydında da doğrulandı. [Kayıt sayaçları, ödeme görüntüleri ve XCTest günlükleri](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/48168720271/artifacts/16225997832)
+
+Çınar’ın Türkçe ve İngilizce görüntüleri temiz oyun verisiyle, fırının şalterine dokunularak alındı. Pazar’ın A/B hat planı, İskele’nin Son Feribot bütçesi ve Sanayi’nin Vardiya Panosu için test kayıtları yalnız izole simülatörlere kondu. İngilizce büyük yazıda iki cihazda da panel başlığı ve alttaki **Apply and start** düğmesi güvenli alan içinde görüldü. **Cancel** oyuna döndürdü. Dört mahallenin 16 PNG’si ayrı ayrı ölçüldü ve görsel olarak incelendi. Hepsi dikey, opak RGB. Türkçe karakterler ve alt düğmeler okunuyor. Görüntü arşivinin SHA-256 değeri `4f952b9780069845e909fd9bcc3263db2aae927222650ff547851e8b4d02b3be`. [TR/EN oyun görüntüleri](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/48168720271/artifacts/16226032797)
+
+Özellik dalındaki kabul çalışması şu komutla yeniden başlatılabilir.
+
+```sh
+gh workflow run ios-simulator.yml --repo ilker-Akbal/Son_sigorta --ref feat/optional-iap-shop
+```
 
 ## Mağaza hesabı gerektiren kabul
 
