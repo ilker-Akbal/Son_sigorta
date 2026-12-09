@@ -48,8 +48,8 @@ install_xcodegen() {
     rm -- "$tools/xcodegen.zip"
 }
 
-install_tools() {
-    local engine templates base installed library entry slices
+install_godot() {
+    local engine templates base installed
     base="https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable"
     engine=Godot_v4.7.2-stable_macos.universal.zip
     templates=Godot_v4.7.2-stable_export_templates.tpz
@@ -57,11 +57,17 @@ install_tools() {
     mkdir -p "$tools" "$installed"
     fetch "$base/$engine" c58a24e31d720be9d62f60cb5627c4e695fb72f21b0cfe1bc9ccaa9a3b3ba63e "$tools/$engine"
     fetch "$base/$templates" f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011 "$tools/$templates"
-    install_xcodegen
     ditto -x -k "$tools/$engine" "$tools"
     unzip -p "$tools/$templates" templates/ios.zip > "$installed/ios.zip"
     rm -- "$tools/$engine" "$tools/$templates"
     test "$("$godot" --version)" = 4.7.2.stable.official.ed1daf0bf
+}
+
+install_tools() {
+    local installed library entry slices
+    install_godot
+    install_xcodegen
+    installed="$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
     {
         "$godot" --version
         "$tools/xcodegen/bin/xcodegen" --version
@@ -285,10 +291,11 @@ game() {
 
 case "${1:-}" in
     inventory) inventory ;;
+    godot-tools) install_godot ;;
     tools) install_tools ;;
     godot) regressions ;;
     probe) probe ;;
     local-store) local_store ;;
     game) game ;;
-    *) printf 'Usage: %s inventory|tools|godot|probe|local-store|game\n' "$0" >&2; exit 2 ;;
+    *) printf 'Usage: %s inventory|tools|godot-tools|godot|probe|local-store|game\n' "$0" >&2; exit 2 ;;
 esac
