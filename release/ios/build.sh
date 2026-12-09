@@ -163,10 +163,10 @@ executable="$app/$(plist_value CFBundleExecutable)"
 lipo -archs "$executable"
 # Release executables may be stripped. Check live linker symbols, excluding the
 # separate dead-stripped section, and the executable's actual StoreKit dependency.
-awk '/^# Symbols:/{live=1; next} /^# Dead Stripped Symbols:/{live=0} live{print}' \
+LC_ALL=C awk '/^# Symbols:/{live=1; next} /^# Dead Stripped Symbols:/{live=0} live{print}' \
     "$link_map" > "$stage/linked-symbols.txt"
 for symbol in __Z18register_son_storev _son_store_command _son_store_drain; do
-    grep -Eq "[[:space:]]${symbol}$" "$stage/linked-symbols.txt" || {
+    LC_ALL=C grep -aEq "[[:space:]]${symbol}$" "$stage/linked-symbols.txt" || {
         printf 'Missing linked StoreKit bridge symbol: %s\n' "$symbol" >&2
         exit 1
     }
