@@ -47,4 +47,7 @@ Bu TestFlight entegrasyonu RC2'nin cihazdaki **kapalı satın alma kilidini** ko
 - Faz 5 UI senaryosu ve kampanya için CI'daki `--fixed-fps 60` kullanıldı. İlk yerel Faz 5 çağrısında bu bayrak eksikti; doğru CI komutuyla tekrar başarılı oldu, oyun/test kodu değiştirilmedi.
 - Play doğrulayıcısının 11 mevcut testi geçti; oyun ekonomisi ve satın alma kilidi değişmedi.
 - Workflow YAML/operasyon koşulları, özel anahtarın yalnız manuel upload adımına verilmesi, katalog eşleşmesi ve shell sözdizimi kontrol edildi.
-- macOS cihaz arşivi ve Apple'a yükleme sonucu henüz bu belgeye işlenmedi.
+- İlk [macOS koşusunda](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/48401928754) katalog/kayıt regresyonları geçti, Xcode `ARCHIVE SUCCEEDED`, gizlilik manifesti `OK` ve `arm64` doğrulandı. Sonraki linker-map okuması, ASCII dışı baytlar için `awk` locale hatası verdi; koşunun genel sonucu başarısızdır.
+- `334f232` düzeltmesi yalnız linker-map `awk`/`grep` okumasını byte moduna alır. Geçersiz UTF-8 içeren geçici örnekte canlı üç sembol kabul edildi; yalnız dead-stripped bölümdeki semboller reddedildi.
+- Düzeltmenin [ikinci macOS koşusu](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/48403717921) başlatıldı; son kontrolde runner kuyruğundaydı. Tamamlanma ve arşiv artifact'i bir sonraki adımda kontrol edilmeli.
+- Apple'a imzalı yükleme henüz başlatılmadı. `SON_SIGORTA_ASC_PRIVATE_KEY` eklendikten ve cihaz kontrolü geçtikten sonra `testflight` operasyonu çalıştırılacak; App Store Connect işleme sonucu ayrıca doğrulanacak.
