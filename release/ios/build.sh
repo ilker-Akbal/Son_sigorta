@@ -3,8 +3,8 @@ set -euo pipefail
 
 mode="${1:-}"
 case "$mode" in
-    simulator|simulator-build|archive) ;;
-    *) printf 'Usage: bash release/ios/build.sh simulator|simulator-build|archive\n' >&2; exit 2 ;;
+    simulator|simulator-build|device-archive|archive|testflight) ;;
+    *) printf 'Usage: bash release/ios/build.sh simulator|simulator-build|device-archive|archive|testflight\n' >&2; exit 2 ;;
 esac
 [[ "$(uname -s)" == Darwin ]] || { printf 'macOS and Xcode are required.\n' >&2; exit 2; }
 
@@ -16,14 +16,49 @@ output="$root/build/releases/1.0.0-RC2/ios"
 stage="$(mktemp -d "${TMPDIR:-/tmp}/sons-rc2.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 
+build_number="${SON_SIGORTA_IOS_BUILD:-2}"
+[[ "$build_number" =~ ^[1-9][0-9]{0,3}$ ]] || { printf 'Expected an iOS build number from 1 through 9999.\n' >&2; exit 2; }
+
 sdk=iphoneos
-if [[ "$mode" != archive ]]; then
-    sdk=iphonesimulator
-    device="${SON_SIGORTA_SIMULATOR_UDID:?Select an iPhone simulator with xcrun simctl list devices available}"
-else
-    options="${SON_SIGORTA_EXPORT_OPTIONS_PLIST:?Set the absolute path to the Son Sigorta ExportOptions.plist}"
-    plutil -lint "$options"
-fi
+case "$mode" in
+    simulator|simulator-build)
+        sdk=iphonesimulator
+        device="${SON_SIGORTA_SIMULATOR_UDID:?Select an iPhone simulator with xcrun simctl list devices available}"
+        ;;
+    archive)
+        options="${SON_SIGORTA_EXPORT_OPTIONS_PLIST:?Set the absolute path to the Son Sigorta ExportOptions.plist}"
+        plutil -lint "$options"
+        ;;
+    testflight)
+        set +x
+        [[ "$team" == "4WNJT722WH" ]] || { printf 'TestFlight requires the Ilker Akbal team 4WNJT722WH.\n' >&2; exit 2; }
+        : "${SON_SIGORTA_ASC_KEY_ID:?Missing App Store Connect Key ID}"
+        : "${SON_SIGORTA_ASC_ISSUER_ID:?Missing App Store Connect Issuer ID}"
+        : "${SON_SIGORTA_ASC_KEY_PATH:?Missing path to the App Store Connect private key}"
+        [[ -s "$SON_SIGORTA_ASC_KEY_PATH" ]] || { printf 'App Store Connect key file is missing.\n' >&2; exit 2; }
+        apple_auth=(-allowProvisioningUpdates -authenticationKeyPath "$SON_SIGORTA_ASC_KEY_PATH"
+            -authenticationKeyID "$SON_SIGORTA_ASC_KEY_ID" -authenticationKeyIssuerID "$SON_SIGORTA_ASC_ISSUER_ID")
+        ;;
+esac
+
+run_xcodebuild() {
+    if [[ "$mode" == testflight ]]; then
+        # Xcode echoes its invocation. Keep API identifiers and key paths out of logs.
+        xcodebuild "$@" "${apple_auth[@]}" 2>&1 | python3 -u -c '
+import os, sys
+values = [os.environ[name] for name in (
+    "SON_SIGORTA_ASC_KEY_ID", "SON_SIGORTA_ASC_ISSUER_ID", "SON_SIGORTA_ASC_KEY_PATH"
+) if os.environ.get(name)]
+for line in sys.stdin:
+    for value in values:
+        line = line.replace(value, "[REDACTED]")
+    sys.stdout.write(line)
+'
+    else
+        xcodebuild "$@"
+    fi
+}
+
 xcode_version="$(xcodebuild -version | awk 'NR == 1 {print $2}')"
 ios_sdk="$(xcrun --sdk "$sdk" --show-sdk-version)"
 [[ "${xcode_version%%.*}" -ge 26 && "${ios_sdk%%.*}" -ge 26 ]] || {
@@ -40,18 +75,38 @@ if [[ "$sdk" == iphonesimulator && -n "${SON_SIGORTA_BUILT_SIM_STOREKIT:-}" ]]; 
 else
     python3 "$root/release/ios/storekit/build.py" "$plugin" "$sdk"
 fi
-SON_SIGORTA_APPLE_TEAM_ID="$team" python3 - "$stage/export_presets.cfg" <<'PY'
+SON_SIGORTA_APPLE_TEAM_ID="$team" python3 - "$stage/export_presets.cfg" "$build_number" <<'PY'
+import configparser
 import os
+import re
 import sys
 from pathlib import Path
 
 preset = Path(sys.argv[1])
 text = preset.read_text(encoding="utf-8")
-placeholder = 'application/app_store_team_id=""'
-if text.count(placeholder) != 1:
-    raise SystemExit("Expected a single empty Son Sigorta Apple Team ID.")
+config = configparser.ConfigParser(interpolation=None, strict=True)
+config.read_string(text)
+ios = [section for section in config.sections()
+       if re.fullmatch(r"preset\.\d+", section) and config[section].get("platform") == '"iOS"']
+if len(ios) != 1 or config[ios[0]].get("name") != '"iOS RC2"':
+    raise SystemExit("Expected one iOS RC2 export preset.")
+options = ios[0] + ".options"
+if (config[options].get("application/bundle_identifier") != '"com.sonsigorta.game"'
+        or config[options].get("plugins/SonStoreKit") != "true"):
+    raise SystemExit("The iOS preset must retain the Son Sigorta identity and StoreKit plugin.")
+section = re.search(r"^\[" + re.escape(options) + r"\]\n(.*?)(?=^\[|\Z)", text, re.M | re.S)
+if section is None:
+    raise SystemExit("Missing iOS export options.")
+body = section[1]
 team = os.environ["SON_SIGORTA_APPLE_TEAM_ID"]
-preset.write_text(text.replace(placeholder, f'application/app_store_team_id="{team}"'), encoding="utf-8")
+for pattern, replacement in (
+    (r'^application/app_store_team_id=""$', f'application/app_store_team_id="{team}"'),
+    (r'^application/version="[1-9][0-9]{0,3}"$', f'application/version="{sys.argv[2]}"'),
+):
+    body, count = re.subn(pattern, lambda _: replacement, body, flags=re.M)
+    if count != 1:
+        raise SystemExit("Expected one empty team and one build number inside the iOS preset.")
+preset.write_text(text[:section.start(1)] + body + text[section.end(1):], encoding="utf-8")
 PY
 
 "$godot" --headless --path "$stage" --editor --import --quit 2>&1 | tee "$xcode_dir/import.log"
@@ -59,12 +114,14 @@ PY
 project="$xcode_dir/SonSigorta.xcodeproj"
 test -d "$project"
 bundle_id="com.sonsigorta.game"
+link_map="$xcode_dir/SonSigorta-LinkMap.txt"
+link_settings=(LD_GENERATE_MAP_FILE=YES "LD_MAP_FILE_PATH=$link_map")
 
-if [[ "$mode" != archive ]]; then
+if [[ "$sdk" == iphonesimulator ]]; then
     python3 "$root/release/ios/simulator_engine.py" "$xcode_dir" "${SON_SIGORTA_SIM_ENGINE_CACHE:-$stage/simulator-libs}"
     xcodebuild -project "$project" -scheme SonSigorta -configuration Release \
         -sdk iphonesimulator -destination "id=$device" -derivedDataPath "$xcode_dir/DerivedData" \
-        ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build
+        ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO "${link_settings[@]}" build
     app="$xcode_dir/DerivedData/Build/Products/Release-iphonesimulator/SonSigorta.app"
     if [[ "$mode" == simulator ]]; then
         xcrun simctl bootstatus "$device" -b
@@ -73,22 +130,80 @@ if [[ "$mode" != archive ]]; then
     fi
 else
     archive="$xcode_dir/SonSigorta.xcarchive"
-    xcodebuild -project "$project" -scheme SonSigorta -configuration Release \
+    archive_settings=("DEVELOPMENT_TEAM=$team")
+    case "$mode" in
+        device-archive) archive_settings+=(CODE_SIGNING_ALLOWED=NO) ;;
+        testflight)
+            # A device archive without additional entitlements is signed during export.
+            # Future capabilities must be carried into a signed archive first.
+            entitlement_file="$xcode_dir/SonSigorta/SonSigorta.entitlements"
+            has_entitlements="$(python3 -c 'import pathlib, plistlib, sys; print(bool(plistlib.loads(pathlib.Path(sys.argv[1]).read_bytes())))' "$entitlement_file")"
+            if [[ "$has_entitlements" == True ]]; then
+                archive_settings+=(CODE_SIGN_STYLE=Automatic "CODE_SIGN_IDENTITY=Apple Development")
+            else
+                archive_settings+=(CODE_SIGNING_ALLOWED=NO)
+            fi
+            ;;
+    esac
+    run_xcodebuild -project "$project" -scheme SonSigorta -configuration Release \
         -destination 'generic/platform=iOS' -archivePath "$archive" \
-        "DEVELOPMENT_TEAM=$team" archive
+        "${archive_settings[@]}" "${link_settings[@]}" archive
     app="$archive/Products/Applications/SonSigorta.app"
-    codesign --verify --deep --strict "$app"
-    xcodebuild -exportArchive -archivePath "$archive" -exportPath "$xcode_dir/export" -exportOptionsPlist "$options"
-    find "$xcode_dir/export" -name '*.ipa' -exec shasum -a 256 {} \;
 fi
 
 plist="$app/Info.plist"
 plist_value() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist"; }
 [[ "$(plist_value CFBundleIdentifier)" == "$bundle_id" ]]
 [[ "$(plist_value CFBundleShortVersionString)" == 1.0.0 ]]
-[[ "$(plist_value CFBundleVersion)" == 2 ]]
+[[ "$(plist_value CFBundleVersion)" == "$build_number" ]]
 [[ "$(plist_value UIDeviceFamily:0)" == 1 ]]
 test -z "$(plist_value UIDeviceFamily:1 2>/dev/null || true)"
 plutil -lint "$app/PrivacyInfo.xcprivacy"
-lipo -archs "$app/$(plist_value CFBundleExecutable)"
+executable="$app/$(plist_value CFBundleExecutable)"
+lipo -archs "$executable"
+# Release executables may be stripped. Check live linker symbols, excluding the
+# separate dead-stripped section, and the executable's actual StoreKit dependency.
+awk '/^# Symbols:/{live=1; next} /^# Dead Stripped Symbols:/{live=0} live{print}' \
+    "$link_map" > "$stage/linked-symbols.txt"
+for symbol in __Z18register_son_storev _son_store_command _son_store_drain; do
+    grep -Eq "[[:space:]]${symbol}$" "$stage/linked-symbols.txt" || {
+        printf 'Missing linked StoreKit bridge symbol: %s\n' "$symbol" >&2
+        exit 1
+    }
+done
+xcrun otool -L "$executable" > "$xcode_dir/linked-frameworks.txt"
+grep -F '/StoreKit.framework/StoreKit' "$xcode_dir/linked-frameworks.txt"
+printf '%s\n' 'Verified the native SonStoreKit bridge and StoreKit framework in the app.'
+
+if [[ "$sdk" == iphoneos ]]; then
+    [[ "$(lipo -archs "$executable")" == arm64 ]]
+    [[ "$(plist_value DTPlatformName)" == iphoneos ]]
+    [[ "$(plist_value CFBundleSupportedPlatforms:0)" == iPhoneOS ]]
+    /usr/libexec/PlistBuddy -c "Print :ApplicationProperties:CFBundleIdentifier" "$archive/Info.plist" | grep -Fx "$bundle_id"
+    printf 'Verified iPhoneOS archive for %s version %s (%s), arm64.\n' "$bundle_id" "$(plist_value CFBundleShortVersionString)" "$build_number"
+fi
+
+case "$mode" in
+    archive)
+        codesign --verify --deep --strict "$app"
+        xcodebuild -exportArchive -archivePath "$archive" -exportPath "$xcode_dir/export" -exportOptionsPlist "$options"
+        find "$xcode_dir/export" -name '*.ipa' -exec shasum -a 256 {} \;
+        ;;
+    testflight)
+        if [[ "$has_entitlements" == True ]]; then
+            codesign --verify --deep --strict "$app"
+            codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx "TeamIdentifier=$team"
+        fi
+        options="$stage/TestFlight.plist"
+        python3 - "$options" "$team" <<'PYOPTIONS'
+import plistlib
+import sys
+with open(sys.argv[1], "wb") as stream:
+    plistlib.dump(dict(method="app-store-connect", destination="upload", signingStyle="automatic",
+                       teamID=sys.argv[2], manageAppVersionAndBuildNumber=False), stream)
+PYOPTIONS
+        run_xcodebuild -exportArchive -archivePath "$archive" -exportPath "$xcode_dir/export" \
+            -exportOptionsPlist "$options"
+        ;;
+esac
 printf '%s\n' "$xcode_dir"
