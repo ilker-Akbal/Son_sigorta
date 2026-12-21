@@ -81,11 +81,19 @@ func _products(response: Dictionary) -> void:
 	for item: Dictionary in response.get("product_details", []):
 		if not _kinds.has(item.product_id) or item.product_type != "inapp":
 			continue
-		for offer: Dictionary in (item.one_time_purchase_offer_details_list if item.one_time_purchase_offer_details_list != null else []):
-			if offer.get("offer_id") == null and offer.get("rental_details") == null and int(offer.get("price_amount_micros", 0)) > 0 and offer.get("formatted_price") is String and not offer.formatted_price.strip_edges().is_empty():
-				_offers[item.product_id] = str(offer.get("purchase_option_id")) if offer.get("purchase_option_id") != null else ""
-				prices[item.product_id] = offer.formatted_price
-				break
+		var options: Variant = item.get("one_time_purchase_offer_details_list")
+		if not options is Array:
+			continue
+		for offer: Dictionary in options:
+			if offer.get("offer_id") != null or offer.get("rental_details") != null:
+				continue
+			var label: Variant = offer.get("formatted_price")
+			if int(offer.get("price_amount_micros", 0)) <= 0 or not label is String or label.strip_edges().is_empty():
+				continue
+			var option: Variant = offer.get("purchase_option_id")
+			_offers[item.product_id] = str(option) if option != null else ""
+			prices[item.product_id] = label
+			break
 	store_event.emit({"event": "catalog", "prices": prices})
 
 

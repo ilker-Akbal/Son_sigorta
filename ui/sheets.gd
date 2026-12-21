@@ -263,9 +263,9 @@ func _shop_sheet() -> void:
 		button.name = "Product_" + sku.get_slice(".", 3)
 		button.text = product[words.language][0]
 		if game.state.shop.selected == sku:
-			button.text += " ? " + words.text("shop_selected")
+			button.text += " · " + words.text("shop_selected")
 		elif not owned and shop.prices.has(sku):
-			button.text += " ? " + shop.prices[sku]
+			button.text += " · " + shop.prices[sku]
 		page.add_child(button)
 	if game.state.shop.selected != "":
 		page.add_child(_button("shop_default", "shop_theme"))
@@ -308,7 +308,7 @@ func _product_sheet() -> void:
 		_paragraph(words.text("shop_credit_detail"))
 	for intent: Dictionary in state.shop.intents.values():
 		if intent.sku == product_id and intent.get("pending", false):
-			var destination := "" if intent.ward == "" else " ? " + words.text(game.catalog.district(intent.ward).name)
+			var destination := "" if intent.ward == "" else " · " + words.text(game.catalog.district(intent.ward).name)
 			_paragraph(words.text("shop_pending_item") + destination, Paint.GOLD)
 			break
 	if shop.provider.supported and (not owned or shop.status in ["delivered", "restored"]):
@@ -320,7 +320,7 @@ func _product_sheet() -> void:
 		footer.add_child(use)
 	elif shop.provider.supported and shop.prices.has(product_id):
 		var buy := _button("shop_buy", "shop_buy", product_id, "accent")
-		buy.text += " ? " + shop.prices[product_id]
+		buy.text += " · " + shop.prices[product_id]
 		buy.disabled = not shop.can_buy(product_id)
 		footer.add_child(buy)
 	footer.add_child(_button("shop_back", "shop_details"))
@@ -337,7 +337,7 @@ func _credit_destination(amount: int) -> void:
 			continue
 		var name_key: String = game.catalog.district(id).name
 		var choice := _button(name_key, "shop_district", id, "light" if shop.district == id else "quiet")
-		choice.text = ("? " if shop.district == id else "") + words.text(name_key)
+		choice.text = ("✓ " if shop.district == id else "") + words.text(name_key)
 		choice.disabled = shop.status == "waiting"
 		page.add_child(choice)
 	var ward: Dictionary = state.ward if shop.district == state.ward.get("id") else state.saved_wards.get(shop.district, {})

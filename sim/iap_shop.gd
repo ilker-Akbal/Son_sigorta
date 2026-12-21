@@ -130,6 +130,8 @@ func _on_store_event(event: Dictionary) -> void:
 			if status in ["offline", "unavailable", "restricted", "failed"]:
 				prices.clear()
 			var id: String = event.get("intent", "")
+			if id == _launching or status in ["pending", "offline"]:
+				_launching = ""
 			if not id.is_empty() and session.game.state.shop.intents.has(id):
 				var state := session.game.state.duplicate(true)
 				if status == "pending":
@@ -138,8 +140,6 @@ func _on_store_event(event: Dictionary) -> void:
 					state.shop.intents.erase(id)
 				if state != session.game.state and not _write(state):
 					return
-			if id == _launching or status in ["pending", "offline"]:
-				_launching = ""
 		"verified":
 			_receive()
 		"ownership":

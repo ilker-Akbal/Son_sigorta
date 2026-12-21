@@ -382,10 +382,13 @@ func _normal_ui() -> void:
 	_expect(screen.sheets.kind == "shop" and not screen.sheets.find_child("Product_cash250", true, false), "only owned themes appear on desktop")
 	_expect(not screen.sheets.find_child("Action_shop_restore", true, false), "unsupported restore is hidden")
 	screen.sheets.find_child("Product_theme_copper", true, false).pressed.emit()
+	await process_frame
 	screen.sheets.find_child("Action_shop_use", true, false).pressed.emit()
 	_expect(screen.game.state.shop.selected == COPPER and not screen.sheets.find_child("Action_shop_buy", true, false), "owned theme can be selected without a store")
 	screen._go_back()
 	screen._go_back()
+	# Finish deferred layout and disposal of the theme sheet before switching adapters.
+	await process_frame
 	var temporary_shop := TestShop.new()
 	temporary_shop.session = screen.session
 	screen.add_child(temporary_shop)
@@ -396,6 +399,7 @@ func _normal_ui() -> void:
 	screen._choose("language", "en")
 	screen._choose("large_text")
 	screen._choose("close_settings")
+	await process_frame
 	screen.shop_button.pressed.emit()
 	await process_frame
 	var restore: Button = screen.sheets.find_child("Action_shop_restore", true, false)
@@ -403,14 +407,16 @@ func _normal_ui() -> void:
 	screen.sheets.find_child("Product_theme_night", true, false).pressed.emit()
 	await process_frame
 	var buy: Button = screen.sheets.find_child("Action_shop_buy", true, false)
-	_expect(buy.text == "Buy ? STORE_DISPLAY_LABEL" and not buy.disabled, "only the storefront supplies the purchase label")
+	_expect(buy.text == "Buy · STORE_DISPLAY_LABEL" and not buy.disabled, "only the storefront supplies the purchase label")
 	buy.pressed.emit()
 	var store: SimulatedStore = temporary_shop.provider
 	store.receipt("night", NIGHT, store.last_intent)
+	await process_frame
 	screen.sheets.find_child("Action_shop_use", true, false).pressed.emit()
 	_expect(screen.game.state.shop.selected == NIGHT, "select verified permanent night theme")
 	screen._go_back()
 	screen.sheets.find_child("Product_cash250", true, false).pressed.emit()
+	await process_frame
 	_expect(screen.sheets.find_child("Action_shop_buy", true, false).disabled, "locked credits remain visible before first transfer")
 	store.outcome("offline")
 	_expect(not screen.sheets.find_child("Action_shop_buy", true, false) and screen.sheets.find_child("Action_shop_retry", true, false) != null, "offline product offers retry without an unpriced purchase button")
