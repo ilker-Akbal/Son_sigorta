@@ -89,14 +89,14 @@ function copyCheck(copy) {
 
 async function metadata() {
     const page = await get(base + "/appStoreVersions", {
-        "filter[platform]": "IOS", "filter[versionString]": version,
+        "filter[platform]": "IOS",
         include: "appStoreVersionLocalizations,appStoreReviewDetail",
         "fields[appStoreReviewDetails]": "notes",
         "fields[appStoreVersionLocalizations]": "locale,description,promotionalText,supportUrl"
     });
-    if (!page.data.length) fail("Version 1.0.0 is missing from the Son Sigorta iOS app.");
+    if (!page.data.length) console.log("No iOS App Store version record.");
     for (const row of page.data) {
-        console.log("App Store", version, row.attributes.appVersionState || row.attributes.appStoreState);
+        console.log("App Store", row.attributes.versionString, row.attributes.appVersionState || row.attributes.appStoreState);
         for (const item of related(page, row, "appStoreVersionLocalizations")) {
             const a = item.attributes;
             console.log(a.locale, "description", copyCheck(a.description), "promotion", copyCheck(a.promotionalText), "support URL", !!a.supportUrl);
@@ -157,10 +157,10 @@ async function access(build) {
 
 async function builds() {
     const uploads = await list(base + "/buildUploads", {
-        "filter[platform]": "IOS", "filter[cfBundleShortVersionString]": version
+        "filter[platform]": "IOS"
     });
     const page = await get("/v1/builds", {
-        "filter[app]": app, "filter[preReleaseVersion.version]": version,
+        "filter[app]": app,
         "filter[preReleaseVersion.platform]": "IOS", sort: "-uploadedDate", limit: 200,
         include: "preReleaseVersion,buildBetaDetail"
     });
