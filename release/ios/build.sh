@@ -48,6 +48,8 @@ values = [os.environ[name] for name in (
     "SON_SIGORTA_ASC_KEY_ID", "SON_SIGORTA_ASC_ISSUER_ID", "SON_SIGORTA_ASC_KEY_PATH"
 ) if os.environ.get(name)]
 for line in sys.stdin:
+    if any(field in line for field in ("Signing Identity:", "Provisioning Profile:", "Apple Development:", "Apple Distribution:")):
+        continue
     for value in values:
         line = line.replace(value, "[REDACTED]")
     sys.stdout.write(line)
@@ -145,9 +147,9 @@ else
     case "$mode" in
         device-archive) archive_settings+=(CODE_SIGNING_ALLOWED=NO) ;;
         testflight)
-            # Preserve a signed archive and its entitlements for Xcode's distribution
-            # export. A completely unsigned archive failed App Store validation.
-            archive_settings+=(CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES)
+            # Carry the app's provisioned identity and entitlements into export.
+            archive_settings+=(CODE_SIGN_STYLE=Automatic CODE_SIGNING_ALLOWED=YES
+                "CODE_SIGN_IDENTITY=Apple Development" PROVISIONING_PROFILE_SPECIFIER=)
             ;;
     esac
     run_xcodebuild -project "$project" -scheme SonSigorta -configuration Release \
@@ -204,6 +206,8 @@ case "$mode" in
         ;;
     testflight)
         codesign --verify --deep --strict "$app"
+        codesign -dv --verbose=4 "$app" 2>&1 | grep -Fxq "TeamIdentifier=$team"
+        printf '%s\n' 'Verified provisioned Son Sigorta archive signature.'
         options="$stage/TestFlight.plist"
         python3 - "$options" "$team" <<'PYOPTIONS'
 import plistlib
@@ -220,6 +224,7 @@ PYOPTIONS
         signed="$stage/verify/Payload/SonSigorta.app"
         codesign --verify --deep --strict "$signed"
         codesign -dv --verbose=4 "$signed" 2> "$stage/signature.txt"
+        codesign -d --entitlements :- "$signed" > "$stage/signed-entitlements.plist" 2>/dev/null
         grep -Fxq "TeamIdentifier=$team" "$stage/signature.txt"
         grep -Eq '^Authority=(Apple Distribution|iPhone Distribution):' "$stage/signature.txt"
         security cms -D -i "$signed/embedded.mobileprovision" > "$stage/profile.plist"
@@ -230,6 +235,11 @@ app, profile, team, number = sys.argv[1:]
 info = plistlib.loads((Path(app) / "Info.plist").read_bytes())
 provision = plistlib.loads(Path(profile).read_bytes())
 entitlements = provision["Entitlements"]
+signed = plistlib.loads(Path(profile).with_name("signed-entitlements.plist").read_bytes())
+if (signed.get("application-identifier") != team + ".com.sonsigorta.game"
+        or signed.get("com.apple.developer.team-identifier") != team or signed.get("get-task-allow")
+        or not signed.get("beta-reports-active")):
+    raise SystemExit("Unexpected distribution entitlements on the main executable.")
 if (info["CFBundleIdentifier"] != "com.sonsigorta.game" or info["CFBundleVersion"] != number
         or info["CFBundleShortVersionString"] != "1.0.0" or info["DTPlatformName"] != "iphoneos"
         or provision["TeamIdentifier"] != [team] or provision.get("ProvisionedDevices")
@@ -242,6 +252,9 @@ PY
         export API_PRIVATE_KEYS_DIR="$stage/private_keys"
         mkdir -m 700 "$API_PRIVATE_KEYS_DIR"
         ln -s "$SON_SIGORTA_ASC_KEY_PATH" "$API_PRIVATE_KEYS_DIR/AuthKey_${SON_SIGORTA_ASC_KEY_ID}.p8"
+        printf '%s\n' 'Validating the signed IPA with App Store Connect.'
+        xcrun altool --validate-app -t ios -f "$ipa" --apiKey "$SON_SIGORTA_ASC_KEY_ID" \
+            --apiIssuer "$SON_SIGORTA_ASC_ISSUER_ID" 2>&1 | redact_apple
         printf '%s\n' 'Uploading verified Son Sigorta IPA to App Store Connect.'
         xcrun altool --upload-app -t ios -f "$ipa" --apiKey "$SON_SIGORTA_ASC_KEY_ID" \
             --apiIssuer "$SON_SIGORTA_ASC_ISSUER_ID" 2>&1 | redact_apple
