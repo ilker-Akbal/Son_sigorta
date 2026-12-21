@@ -16,7 +16,7 @@ output="$root/build/releases/1.0.0-RC2/ios"
 stage="$(mktemp -d "${TMPDIR:-/tmp}/sons-rc2.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 
-build_number="${SON_SIGORTA_IOS_BUILD:-2}"
+build_number="${SON_SIGORTA_IOS_BUILD:-3}"
 [[ "$build_number" =~ ^[1-9][0-9]{0,3}$ ]] || { printf 'Expected an iOS build number from 1 through 9999.\n' >&2; exit 2; }
 
 sdk=iphoneos
@@ -41,10 +41,8 @@ case "$mode" in
         ;;
 esac
 
-run_xcodebuild() {
-    if [[ "$mode" == testflight ]]; then
-        # Xcode echoes its invocation. Keep API identifiers and key paths out of logs.
-        xcodebuild "$@" "${apple_auth[@]}" 2>&1 | python3 -u -c '
+redact_apple() {
+    python3 -u -c '
 import os, sys
 values = [os.environ[name] for name in (
     "SON_SIGORTA_ASC_KEY_ID", "SON_SIGORTA_ASC_ISSUER_ID", "SON_SIGORTA_ASC_KEY_PATH"
@@ -54,6 +52,12 @@ for line in sys.stdin:
         line = line.replace(value, "[REDACTED]")
     sys.stdout.write(line)
 '
+}
+
+run_xcodebuild() {
+    if [[ "$mode" == testflight ]]; then
+        # Xcode echoes its invocation. Keep API identifiers and key paths out of logs.
+        xcodebuild "$@" "${apple_auth[@]}" 2>&1 | redact_apple
     else
         xcodebuild "$@"
     fi
@@ -138,15 +142,9 @@ else
     case "$mode" in
         device-archive) archive_settings+=(CODE_SIGNING_ALLOWED=NO) ;;
         testflight)
-            # A device archive without additional entitlements is signed during export.
-            # Future capabilities must be carried into a signed archive first.
-            entitlement_file="$xcode_dir/SonSigorta/SonSigorta.entitlements"
-            has_entitlements="$(python3 -c 'import pathlib, plistlib, sys; print(bool(plistlib.loads(pathlib.Path(sys.argv[1]).read_bytes())))' "$entitlement_file")"
-            if [[ "$has_entitlements" == True ]]; then
-                archive_settings+=(CODE_SIGN_STYLE=Automatic "CODE_SIGN_IDENTITY=Apple Development")
-            else
-                archive_settings+=(CODE_SIGNING_ALLOWED=NO)
-            fi
+            # Preserve a signed archive and its entitlements for Xcode's distribution
+            # export. A completely unsigned archive failed App Store validation.
+            archive_settings+=(CODE_SIGN_STYLE=Automatic CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES)
             ;;
     esac
     run_xcodebuild -project "$project" -scheme SonSigorta -configuration Release \
@@ -202,20 +200,48 @@ case "$mode" in
         find "$xcode_dir/export" -name '*.ipa' -exec shasum -a 256 {} \;
         ;;
     testflight)
-        if [[ "$has_entitlements" == True ]]; then
-            codesign --verify --deep --strict "$app"
-            codesign -dv --verbose=4 "$app" 2>&1 | grep -Fx "TeamIdentifier=$team"
-        fi
+        codesign --verify --deep --strict "$app"
         options="$stage/TestFlight.plist"
         python3 - "$options" "$team" <<'PYOPTIONS'
 import plistlib
 import sys
 with open(sys.argv[1], "wb") as stream:
-    plistlib.dump(dict(method="app-store-connect", destination="upload", signingStyle="automatic",
+    plistlib.dump(dict(method="app-store-connect", destination="export", signingStyle="automatic",
                        teamID=sys.argv[2], manageAppVersionAndBuildNumber=False), stream)
 PYOPTIONS
         run_xcodebuild -exportArchive -archivePath "$archive" -exportPath "$xcode_dir/export" \
             -exportOptionsPlist "$options"
+        ipa="$xcode_dir/export/SonSigorta.ipa"
+        test -s "$ipa"
+        ditto -x -k "$ipa" "$stage/verify"
+        signed="$stage/verify/Payload/SonSigorta.app"
+        codesign --verify --deep --strict "$signed"
+        codesign -dv --verbose=4 "$signed" 2> "$stage/signature.txt"
+        grep -Fxq "TeamIdentifier=$team" "$stage/signature.txt"
+        grep -Eq '^Authority=(Apple Distribution|iPhone Distribution):' "$stage/signature.txt"
+        security cms -D -i "$signed/embedded.mobileprovision" > "$stage/profile.plist"
+        python3 - "$signed" "$stage/profile.plist" "$team" "$build_number" <<'PY'
+import plistlib, sys
+from pathlib import Path
+app, profile, team, number = sys.argv[1:]
+info = plistlib.loads((Path(app) / "Info.plist").read_bytes())
+provision = plistlib.loads(Path(profile).read_bytes())
+entitlements = provision["Entitlements"]
+if (info["CFBundleIdentifier"] != "com.sonsigorta.game" or info["CFBundleVersion"] != number
+        or info["CFBundleShortVersionString"] != "1.0.0" or info["DTPlatformName"] != "iphoneos"
+        or provision["TeamIdentifier"] != [team] or provision.get("ProvisionedDevices")
+        or provision.get("ProvisionsAllDevices") or entitlements.get("get-task-allow", False)
+        or entitlements["application-identifier"] != team + ".com.sonsigorta.game"
+        or not entitlements.get("beta-reports-active")):
+    raise SystemExit("Unexpected team, version, identity or distribution profile.")
+print("Verified Apple Distribution signature and TestFlight profile for Son Sigorta 1.0.0 (" + number + ").")
+PY
+        export API_PRIVATE_KEYS_DIR="$stage/private_keys"
+        mkdir -m 700 "$API_PRIVATE_KEYS_DIR"
+        ln -s "$SON_SIGORTA_ASC_KEY_PATH" "$API_PRIVATE_KEYS_DIR/AuthKey_${SON_SIGORTA_ASC_KEY_ID}.p8"
+        printf '%s\n' 'Uploading verified Son Sigorta IPA to App Store Connect.'
+        xcrun altool --upload-app -t ios -f "$ipa" --apiKey "$SON_SIGORTA_ASC_KEY_ID" \
+            --apiIssuer "$SON_SIGORTA_ASC_ISSUER_ID" 2>&1 | redact_apple
         ;;
 esac
 printf '%s\n' "$xcode_dir"

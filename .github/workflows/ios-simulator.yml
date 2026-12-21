@@ -16,7 +16,7 @@ on:
       build_number:
         description: iOS device CFBundleVersion
         type: string
-        default: '2'
+        default: '3'
   pull_request:
     paths:
       - '.github/workflows/ios-simulator.yml'
@@ -154,7 +154,7 @@ jobs:
     timeout-minutes: 35
     env:
       SON_SIGORTA_APPLE_TEAM_ID: ${{ vars.SON_SIGORTA_APPLE_TEAM_ID }}
-      SON_SIGORTA_IOS_BUILD: ${{ inputs.build_number || '2' }}
+      SON_SIGORTA_IOS_BUILD: ${{ inputs.build_number || '3' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
