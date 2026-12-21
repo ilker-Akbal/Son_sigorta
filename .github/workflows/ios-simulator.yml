@@ -11,6 +11,7 @@ on:
           - device-archive
           - apple-status
           - testflight
+          - owner-access
         default: simulator
       build_number:
         description: iOS device CFBundleVersion
@@ -33,7 +34,7 @@ concurrency:
 
 jobs:
   apple-status:
-    if: github.event_name == 'workflow_dispatch' && inputs.operation == 'apple-status'
+    if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'apple-status' || (inputs.operation == 'owner-access' && github.actor == 'ilker-Akbal'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -42,12 +43,18 @@ jobs:
           persist-credentials: false
       - name: Check Son Sigorta products, builds and internal access
         env:
+          REQUESTED_OPERATION: ${{ inputs.operation }}
           SON_SIGORTA_APPLE_TEAM_ID: ${{ vars.SON_SIGORTA_APPLE_TEAM_ID }}
           SON_SIGORTA_IOS_BUILD: ${{ inputs.build_number }}
           SON_SIGORTA_ASC_KEY_ID: ${{ secrets.SON_SIGORTA_ASC_KEY_ID }}
           SON_SIGORTA_ASC_ISSUER_ID: ${{ secrets.SON_SIGORTA_ASC_ISSUER_ID }}
           SON_SIGORTA_ASC_PRIVATE_KEY: ${{ secrets.SON_SIGORTA_ASC_PRIVATE_KEY }}
-        run: node release/ios/apple_status.mjs status
+        run: |
+          if [[ "$REQUESTED_OPERATION" == "owner-access" ]]; then
+            node release/ios/apple_status.mjs owner-access
+          else
+            node release/ios/apple_status.mjs status
+          fi
 
   storekit:
     if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'simulator' || inputs.operation == '')

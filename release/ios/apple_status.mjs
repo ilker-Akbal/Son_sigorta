@@ -1,4 +1,4 @@
-// Read-only, scoped to Son Sigorta. Never log Apple response bodies, tester data or credentials.
+// Read-only except for the explicit owner-access operation. Do not log Apple bodies or personal data.
 import { createPrivateKey, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
@@ -168,26 +168,84 @@ async function accountHolder() {
     return owner;
 }
 
-async function access(build) {
+const testerFields = { "fields[betaTesters]": "email,state" };
+const isHolder = (tester, holder) => holder && tester.attributes.email?.toLowerCase() === holder.username.toLowerCase();
+async function access(build, holder) {
     const groups = await list(base + "/betaGroups");
     const internal = groups.filter(g => g.attributes.isInternalGroup);
     console.log("Internal groups", internal.length);
-    const holder = await accountHolder();
     console.log("Confirmed account holder", !!holder);
-    const fields = { "fields[betaTesters]": "email,state" };
-    const isOwner = t => holder && t.attributes.email?.toLowerCase() === holder.username.toLowerCase();
+    let assignedState;
     if (build) {
-        const testers = await list("/v1/builds/" + build.id + "/individualTesters", fields);
-        console.log("Individual owner access", testers.find(isOwner)?.attributes.state || "none");
+        const testers = await list("/v1/builds/" + build.id + "/individualTesters", testerFields);
+        assignedState = testers.find(t => isHolder(t, holder))?.attributes.state;
+        console.log("Individual owner access", assignedState || "none");
     }
     for (const group of internal) {
         const path = "/v1/betaGroups/" + group.id;
-        const testers = await list(path + "/betaTesters", fields);
-        const owner = testers.find(isOwner);
+        const testers = await list(path + "/betaTesters", testerFields);
+        const owner = testers.find(t => isHolder(t, holder));
         const assigned = build && (await list(path + "/builds")).some(row => row.id === build.id);
+        if (owner && assigned) assignedState = owner.attributes.state;
         console.log("Internal group automatic", group.attributes.hasAccessToAllBuilds,
                     "owner", owner?.attributes.state || "unconfirmed", "target build", !!assigned);
     }
+    return assignedState;
+}
+
+// This operation accepts no tester, email, app or group identifier as input.
+// It is separate from upload so that a read-only rerun cannot send invitations.
+async function linkOwner(build, holder) {
+    if (mode !== "owner-access" || env.GITHUB_EVENT_NAME !== "workflow_dispatch" ||
+            env.GITHUB_REPOSITORY !== "ilker-Akbal/Son_sigorta" || env.GITHUB_ACTOR !== "ilker-Akbal" ||
+            env.GITHUB_TRIGGERING_ACTOR !== env.GITHUB_ACTOR || !holder || !build) fail("Owner access preconditions failed.");
+    if (build.attributes.processingState !== "VALID" || build.attributes.expired !== false ||
+            !["READY_FOR_BETA_TESTING", "IN_BETA_TESTING"].includes(build.internalState)) fail("Build is not ready for internal testing.");
+    const prior = await access(build, holder);
+    if (["INVITED", "ACCEPTED", "INSTALLED"].includes(prior)) return;
+    if (prior) fail("Owner already linked. Inspect tester state before inviting again.");
+    async function post(path, data) {
+        const response = await fetch(origin + path, {
+            method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json" },
+            body: JSON.stringify({ data }), redirect: "error", signal: AbortSignal.timeout(20000)
+        }).catch(() => null);
+        if (response?.ok) return;
+        const info = await response?.json().catch(() => null);
+        const code = String(info?.errors?.[0]?.code || "").replace(/[^A-Z0-9_.-]/g, "");
+        fail("Owner access " + path.split("/").pop() + " " + (response?.status || "network failure") + " " + code);
+    }
+    const groupName = "Son Sigorta · Owner " + version + " (" + number + ")";
+    const findGroup = async () => (await list(base + "/betaGroups")).find(g => g.attributes.name === groupName);
+    let group = await findGroup();
+    if (!group) {
+        await post("/v1/betaGroups", {
+            type: "betaGroups", attributes: { name: groupName, isInternalGroup: true, hasAccessToAllBuilds: false },
+            relationships: { app: { data: { type: "apps", id: app } } }
+        });
+        group = await findGroup();
+    }
+    if (!group?.attributes.isInternalGroup || group.attributes.hasAccessToAllBuilds !== false ||
+            group.attributes.publicLinkEnabled) fail("Expected a private, manually distributed internal group.");
+    const path = "/v1/betaGroups/" + group.id;
+    const members = await list(path + "/betaTesters", testerFields);
+    const builds = await list(path + "/builds");
+    if (members.some(t => !isHolder(t, holder)) || builds.some(b => b.id !== build.id)) fail("Unexpected tester or build in group.");
+    if (!builds.length) await post(path + "/relationships/builds", [{ type: "builds", id: build.id }]);
+    if (!members.length) {
+        const testers = await list("/v1/betaTesters", { ...testerFields, "filter[apps]": app });
+        const existing = testers.find(t => isHolder(t, holder));
+        if (existing) {
+            await post(path + "/relationships/betaTesters", [{ type: "betaTesters", id: existing.id }]);
+        } else {
+            await post("/v1/betaTesters", {
+                type: "betaTesters", attributes: { email: holder.username, firstName: holder.firstName, lastName: holder.lastName },
+                relationships: { betaGroups: { data: [{ type: "betaGroups", id: group.id }] } }
+            });
+        }
+    }
+    await delay(5000);
+    const state = await access(build, holder);
+    if (!["INVITED", "ACCEPTED", "INSTALLED"].includes(state)) fail("Check apple-status for owner invitation state.");
 }
 
 async function builds() {
@@ -212,6 +270,7 @@ async function builds() {
         const release = related(page, target, "preReleaseVersion")[0]?.attributes;
         if (release?.version !== version || release?.platform !== "IOS") fail("Unexpected TestFlight release.");
         const detail = related(page, target, "buildBetaDetail")[0]?.attributes;
+        target.internalState = detail?.internalBuildState;
         console.log("TestFlight", bundle, version, number, "internal", detail?.internalBuildState,
                     "audience", target.attributes.buildAudienceType, "expired", target.attributes.expired);
     }
@@ -231,9 +290,11 @@ async function main() {
             build = await builds();
         }
         if (build?.attributes.processingState !== "VALID") fail("Apple processing pending. Check apple-status before any retry.");
-        await access(build);
+        await access(build, await accountHolder());
+    } else if (mode === "owner-access") {
+        await linkOwner(build, await accountHolder());
     } else if (mode === "status") {
-        const results = await Promise.allSettled([metadata(), products(), access(build)]);
+        const results = await Promise.allSettled([metadata(), products(), accountHolder().then(owner => access(build, owner))]);
         for (const result of results) {
             if (result.status === "rejected") {
                 console.error(result.reason.message);
