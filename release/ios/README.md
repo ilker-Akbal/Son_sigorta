@@ -1,6 +1,6 @@
 # iPhone kabulü ve TestFlight
 
-Son Sigorta 1.0.0 RC2 · `com.sonsigorta.game` · iOS build `3`
+Son Sigorta 1.0.0 RC2 · `com.sonsigorta.game` · iOS build adayı `4`
 
 GitHub’da **Actions → Son Sigorta iPhone acceptance → Run workflow** ile başlat. GitHub deposunda **Settings → Secrets and variables → Actions → Variables** altındaki `SON_SIGORTA_APPLE_TEAM_ID` değerine bu oyuna ait on karakterli Apple Team ID’yi gir. Aynı adlı depo sırrı da okunabilir. Godot bu değeri Xcode projesini oluştururken ister. Simülatör derlemesinde kod imzalama kapalıdır. [GitHub Actions’ı elle çalıştırma](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) · [Godot iOS dışa aktarma](https://docs.godotengine.org/en/4.7/tutorials/export/exporting_for_ios.html)
 
@@ -12,14 +12,22 @@ GitHub’da **Actions → Son Sigorta iPhone acceptance → Run workflow** ile b
 - `simulator` oyun kabulünü ve ayrı yerel StoreKit testini çalıştırır. Tanımlı ürünler cihazda Apple Sandbox üzerinden ayrıca doğrulanır.
 - `iphone-ui` yalnız oyun ve ekran görüntüsü kabulünü tekrarlar. Apple Silicon kapasitesi doluysa `mac_host` olarak `intel` seçilebilir. Bu seçenek resmi şablondaki x86_64 simülatör kitaplığını kullanır. Her iki sunucuda cihaz çıktısı arm64’tür.
 - `device-archive` imzasız arm64 cihaz arşivinde gerçek StoreKit köprüsünü, sürümü, kimliği ve paket sınırını doğrular. PR kontrolleri için imza anahtarı gerekmez.
-- `testflight` mevcut sürüm ve build kayıtlarını yeniden kontrol eder. Kullanılmış veya daha düşük bir numarada yüklemeyi durdurur. Yeni cihaz arşivini yalnız Son Sigorta ekibinde otomatik imza ve App Store Connect yüklemesine verir. Ardından Apple işleme durumunu sorgular. Zaman aşımında tekrar yüklemek yerine `apple-status` ile sonucu kontrol et.
+- `testflight` mevcut sürüm ve build kayıtlarını yeniden kontrol eder. Kullanılmış veya daha düşük bir numarada yüklemeyi durdurur. Son Sigorta ekibinde oluşturulan arşivin imzasını ve dağıtım paketindeki yetkileri kontrol eder. Aynı IPA önce Apple tarafından doğrulanır, ardından yüklenir. Cihaz işi kampanyayı yeniden oynatmaz. Ardından Apple işleme durumunu sorgular. Zaman aşımında tekrar yüklemek yerine `apple-status` ile sonucu kontrol et.
 - `owner-access` yalnız hesap sahibi tarafından elle başlatılır. İşlenmiş, süresi geçmemiş ve iç teste hazır build’i doğrular. Hesap sahibinin erişimi yoksa tek build ve tek kişi için otomatik dağıtımı kapalı bir iç test grubu oluşturur. Apple’ın gönderdiği davetin kabulü ve fiziksel kurulum ayrı durumlardır.
 
 Apple işlemleri için depodaki `SON_SIGORTA_APPLE_TEAM_ID` değişkeni ile `SON_SIGORTA_ASC_KEY_ID`, `SON_SIGORTA_ASC_ISSUER_ID` ve `SON_SIGORTA_ASC_PRIVATE_KEY` sırları kullanılır. İmza dosyası geçici dizinde sınırlı izinle açılır ve iş sonunda silinir. İş akışı App Review başvurusu veya herkese açık yayın yapmaz.
 
+## TestFlight imza seçimi
+
+- `automatic` Xcode’un geliştirme profiliyle arşivler. Bu yol için Apple ekibinde geliştirme profiline eklenebilecek kayıtlı cihaz gerekir.
+- `existing-distribution` Son Sigorta için ayrılmış `SON_SIGORTA_DISTRIBUTION_KEY` sırrıyla eşleşen mevcut Apple Distribution sertifikasını ve uygulamanın App Store profilini kullanır. Aygıt listesi gerektirmez.
+- `setup-distribution` yalnız hesabın ve deponun sahibi ilk kurulumu açıkça seçtiğinde kullanılabilir. Aynı anahtarın sertifikası ve doğru uygulamanın profili bulunursa bunları kullanır. Eksikse oluşturur. Bu adım ekip sertifika kotasını kullanabilir. Mevcut profilleri veya sertifikaları silmez. Sonraki çalışmalarda `existing-distribution` seçilir.
+
+Dağıtım özel anahtarı App Store Connect API anahtarından ayrıdır. Özel anahtarlar, profil ve sertifikalar kaynak ağacına eklenmez. CI’da yalnız geçici anahtar zinciri ve geçici dosyalar kullanılır. [Apple’ın App Store profili kılavuzu](https://developer.apple.com/help/account/provisioning-profiles/create-an-app-store-provisioning-profile/)
+
 ## Ön kontrol
 
-macOS çalıştırıcısı seçili Xcode ve iOS SDK sürümlerini kaydeder. Kurulu iPhone 17 Pro ve varsa iPhone 17 Pro Max modellerinden SDK ile uyumlu en yeni çalışma ortamını seçer. Godot 4.7.2 ve şablonlar sürüm özetiyle birlikte doğrulanır. Resmî iOS şablonunun gerçek arm64 simülatör arşivleri denetlenir. Faz 1–5 ve temiz kampanya yürütülür. XCTest ön kontrolü bir test ekranına dokunma girdisi gönderir, sonucu görüntüden okur ve PNG dönüşümünü sınar. Bu adımlar Apple Team ID’den bağımsızdır.
+macOS çalıştırıcısı seçili Xcode ve iOS SDK sürümlerini kaydeder. Kurulu iPhone 17 Pro ve varsa iPhone 17 Pro Max modellerinden SDK ile uyumlu en yeni çalışma ortamını seçer. Godot 4.7.2 ve şablonlar sürüm özetiyle birlikte doğrulanır. Resmî iOS şablonunun gerçek arm64 simülatör arşivleri denetlenir. Tam `simulator` koşusunda Faz 1–5 ve temiz kampanya yürütülür. `iphone-ui` yalnız Çınar’ın ilk devrine kadar ilerleyerek mağaza kaydını hazırlar. XCTest ön kontrolü bir test ekranına dokunma girdisi gönderir, sonucu görüntüden okur ve PNG dönüşümünü sınar. Bu adımlar Apple Team ID’den bağımsızdır.
 
 Simülatörün ilk açılışı en fazla 300 saniye beklenir. Süre aşılırsa açılış günlüğüyle birlikte açık bir altyapı hatası verilir. XCTest kabul şemasında debugger bağlantısı kapalıdır. Başarısız UI testinde tam `.xcresult` paketi ve ekleri kanıt arşivine alınır.
 
@@ -30,7 +38,7 @@ Simülatörün ilk açılışı en fazla 300 saniye beklenir. Süre aşılırsa 
 - Oyun kabulü ilk devri geçmiş Pazar kaydını yalnız simülatör verisine yerleştirir. Mağaza ve beş ürün ayrıntısı Türkçe ve büyük metinli İngilizce görüntülenir. Ürün ekranları `son-sigorta-iap-review-<run-id>-<attempt>`, bağımsız StoreKit test sonuçları `son-sigorta-storekit-<run-id>` arşivindedir.
 - Çınar Türkçe ana menüden Yeni Oyun ile açılır. XCTest fırın kartına dokunur, devam eden ilk siparişi kaydedip uygulamayı sonlandırır. Devam Et sonrasındaki ilk kare ve 100 oyun parası görüntülenir. V4 kayıtları, siparişin tam olarak kalan saniye kadar ilerleyip tamamlandığını ve ödülün tek kez yazıldığını doğrular.
 - İngilizce Çınar görüntüsü temiz uygulama verisinde, Ayarlar üzerinden dil değiştirilerek çekilir. Pazar, İskele ve Sanayi’nin test durumları temiz kampanya koşusundan üretilir. Bu test kayıtları yalnızca izole simülatördeki uygulama alanına kopyalanır. Pazar hatlarını dokunarak değiştirme, kısa karar panelini İngilizce büyük metinle açma ve görünen Vazgeç düğmesiyle geri dönme ayrıca doğrulanır.
-- Başarılı koşu, her iPhone için dörder TR ve EN oyun görüntüsünü `son-sigorta-app-store-iphone-<run-id>` arşivine alır. iPhone 17 Pro 1206 × 2622, Pro Max 1320 × 2868 beklenir. Ölçüler gerçek yakalamadan okunur. PNG’ler ölçeklenmeden opak RGB’ye dönüştürülür. Ekran görüntülerinin varsa App Store Connect’e eklenmesi ayrı bir işlemdir. [Apple ekran görüntüsü boyutları](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)
+- Tam simülatör koşusu her iPhone için dörder TR ve EN oyun görüntüsünü `son-sigorta-app-store-iphone-<run-id>` arşivine alır. iPhone 17 Pro 1206 × 2622, Pro Max 1320 × 2868 beklenir. Ölçüler gerçek yakalamadan okunur. PNG’ler ölçeklenmeden opak RGB’ye dönüştürülür. Ekran görüntülerinin varsa App Store Connect’e eklenmesi ayrı bir işlemdir. [Apple ekran görüntüsü boyutları](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)
 - `son-sigorta-ios-evidence-<run-id>` arşivi araç sürümlerini, model ve çalışma ortamını, test sonuçlarını, V4 doğrulama özetlerini ve yakalanan kabul kanıtlarını taşır.
 
 Mac’te aynı Xcode derlemesini tek başına almak için `SON_SIGORTA_APPLE_TEAM_ID` ve hedef `SON_SIGORTA_SIMULATOR_UDID` ile `bash release/ios/build.sh simulator` çalıştır. Yalnızca .app üretmek için `simulator-build` kullan. Fiziksel cihaz arşivi, dağıtım profili ve sertifikası olan Mac’te ayrı `archive` modudur. [Derleme betiği](build.sh)

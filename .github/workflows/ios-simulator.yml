@@ -24,7 +24,15 @@ on:
       build_number:
         description: iOS device CFBundleVersion
         type: string
-        default: '3'
+        default: '4'
+      signing:
+        description: TestFlight signing (setup may issue a new team certificate and profile)
+        type: choice
+        default: automatic
+        options:
+          - automatic
+          - existing-distribution
+          - setup-distribution
   pull_request:
     paths:
       - '.github/workflows/ios-simulator.yml'
@@ -182,7 +190,7 @@ jobs:
     timeout-minutes: 35
     env:
       SON_SIGORTA_APPLE_TEAM_ID: ${{ vars.SON_SIGORTA_APPLE_TEAM_ID }}
-      SON_SIGORTA_IOS_BUILD: ${{ inputs.build_number || '3' }}
+      SON_SIGORTA_IOS_BUILD: ${{ inputs.build_number || '4' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -210,6 +218,9 @@ jobs:
       - name: Sign with the Son Sigorta team and upload to App Store Connect
         if: github.event_name == 'workflow_dispatch' && inputs.operation == 'testflight'
         env:
+          SIGNING_METHOD: ${{ inputs.signing }}
+          SON_SIGORTA_DISTRIBUTION_KEY: ${{ inputs.signing != 'automatic' && secrets.SON_SIGORTA_DISTRIBUTION_KEY || '' }}
+          SON_SIGORTA_CREATE_DISTRIBUTION: ${{ inputs.signing == 'setup-distribution' }}
           SON_SIGORTA_ASC_KEY_ID: ${{ secrets.SON_SIGORTA_ASC_KEY_ID }}
           SON_SIGORTA_ASC_ISSUER_ID: ${{ secrets.SON_SIGORTA_ASC_ISSUER_ID }}
           SON_SIGORTA_ASC_PRIVATE_KEY: ${{ secrets.SON_SIGORTA_ASC_PRIVATE_KEY }}
@@ -219,9 +230,16 @@ jobs:
           : "${SON_SIGORTA_ASC_PRIVATE_KEY:?Missing Son Sigorta App Store Connect private key}"
           node release/ios/apple_status.mjs preflight
           export SON_SIGORTA_ASC_KEY_PATH="$(mktemp "$RUNNER_TEMP/sons-auth.XXXXXXXX")"
-          trap 'rm -f -- "$SON_SIGORTA_ASC_KEY_PATH"' EXIT
+          source release/ios/distribution.sh
+          trap 'rm -f -- "$SON_SIGORTA_ASC_KEY_PATH"; cleanup_distribution_identity' EXIT
           printf '%s\n' "$SON_SIGORTA_ASC_PRIVATE_KEY" > "$SON_SIGORTA_ASC_KEY_PATH"
           unset SON_SIGORTA_ASC_PRIVATE_KEY
+          if [[ "$SIGNING_METHOD" == existing-distribution || "$SIGNING_METHOD" == setup-distribution ]]; then
+            : "${SON_SIGORTA_DISTRIBUTION_KEY:?Missing Son Sigorta distribution key}"
+            export SON_SIGORTA_SIGNING_DIR="$(mktemp -d "$RUNNER_TEMP/sons-signing.XXXXXXXX")"
+            setup_distribution_identity
+          fi
+          unset SON_SIGORTA_DISTRIBUTION_KEY
           export SON_SIGORTA_GODOT="$RUNNER_TEMP/son-sigorta-ios/tools/Godot.app/Contents/MacOS/Godot"
           bash release/ios/build.sh testflight
           node release/ios/apple_status.mjs processing

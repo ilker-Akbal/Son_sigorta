@@ -1,6 +1,6 @@
 # Son Sigorta 1.0.0 RC2 satın alma kontrol listesi
 
-iOS sürümü `1.0.0`, build `3`. Android sürüm kodu `7`. Paket kimliği `com.sonsigorta.game`. Dört mahalle ve bütün finaller çevrimdışı oynanabilir. TestFlight derlemesi StoreKit ürünlerini sorgular. Windows ve Android’de yalnız kayıtlı temalar seçilebilir. [Ürün matrisi](IAP_PRODUCT_CATALOG.md) · [Test sonuçları](IAP_TEST_REPORT.md)
+iOS sürümü `1.0.0`, build adayı `4`. Android sürüm kodu `7`. Paket kimliği `com.sonsigorta.game`. Dört mahalle ve bütün finaller çevrimdışı oynanabilir. TestFlight derlemesi StoreKit ürünlerini sorgular. Windows ve Android’de yalnız kayıtlı temalar seçilebilir. [Ürün matrisi](IAP_PRODUCT_CATALOG.md) · [Test sonuçları](IAP_TEST_REPORT.md)
 
 ## App Store Connect
 
