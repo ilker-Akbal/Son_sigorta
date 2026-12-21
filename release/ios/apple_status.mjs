@@ -90,18 +90,35 @@ function copyCheck(copy) {
 async function metadata() {
     const page = await get(base + "/appStoreVersions", {
         "filter[platform]": "IOS",
-        include: "appStoreVersionLocalizations,appStoreReviewDetail",
-        "fields[appStoreReviewDetails]": "notes",
-        "fields[appStoreVersionLocalizations]": "locale,description,promotionalText,supportUrl"
+        include: "appStoreVersionLocalizations,appStoreReviewDetail,build",
+        "fields[appStoreReviewDetails]": "notes,contactFirstName,contactLastName,contactPhone,contactEmail",
+        "fields[appStoreVersionLocalizations]": "locale,description,promotionalText,supportUrl,keywords"
     });
     if (!page.data.length) console.log("No iOS App Store version record.");
     for (const row of page.data) {
-        console.log("App Store", row.attributes.versionString, row.attributes.appVersionState || row.attributes.appStoreState);
+        console.log("App Store", row.attributes.versionString, row.attributes.appVersionState || row.attributes.appStoreState,
+                    "copyright", !!row.attributes.copyright, "build selected", !!row.relationships.build?.data);
         for (const item of related(page, row, "appStoreVersionLocalizations")) {
             const a = item.attributes;
-            console.log(a.locale, "description", copyCheck(a.description), "promotion", copyCheck(a.promotionalText), "support URL", !!a.supportUrl);
+            const sets = await get("/v1/appStoreVersionLocalizations/" + item.id + "/appScreenshotSets", {
+                include: "appScreenshots", "fields[appScreenshots]": "assetDeliveryState"
+            });
+            const screenshots = (sets.included || []).filter(s => s.attributes?.assetDeliveryState?.state === "COMPLETE");
+            console.log(a.locale, "description", copyCheck(a.description), "promotion", copyCheck(a.promotionalText),
+                        "support URL", !!a.supportUrl, "keywords", !!a.keywords, "screenshots", screenshots.length);
         }
-        console.log("Review notes", copyCheck(related(page, row, "appStoreReviewDetail")[0]?.attributes.notes));
+        const detail = related(page, row, "appStoreReviewDetail")[0]?.attributes;
+        console.log("Review notes", copyCheck(detail?.notes), "contact complete",
+                    ["contactFirstName", "contactLastName", "contactPhone", "contactEmail"].every(field => !!detail?.[field]));
+    }
+    const info = await get(base + "/appInfos", { include: "primaryCategory,appInfoLocalizations" });
+    for (const row of info.data) {
+        console.log("App info", "primary category", !!row.relationships.primaryCategory?.data,
+                    "age rating", row.attributes.appStoreAgeRating || "none");
+        for (const item of related(info, row, "appInfoLocalizations")) {
+            const a = item.attributes;
+            console.log(a.locale, "subtitle", !!a.subtitle, "privacy URL", !!a.privacyPolicyUrl);
+        }
     }
     const availability = await get(base + "/appAvailabilityV2");
     const territories = await list("/v2/appAvailabilities/" + availability.data.id + "/territoryAvailabilities");
@@ -140,18 +157,36 @@ async function products() {
     }
 }
 
+async function accountHolder() {
+    const users = await list("/v1/users", {
+        "filter[roles]": "ACCOUNT_HOLDER", "fields[users]": "firstName,lastName,username,roles"
+    });
+    const owner = users.length === 1 ? users[0].attributes : null;
+    const normalize = value => value?.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/ı/g, "i");
+    if (!owner?.roles?.includes("ACCOUNT_HOLDER") || normalize(owner.firstName) !== "ilker" ||
+            normalize(owner.lastName) !== "akbal" || !owner.username?.includes("@")) return null;
+    return owner;
+}
+
 async function access(build) {
     const groups = await list(base + "/betaGroups");
     const internal = groups.filter(g => g.attributes.isInternalGroup);
     console.log("Internal groups", internal.length);
+    const holder = await accountHolder();
+    console.log("Confirmed account holder", !!holder);
+    const fields = { "fields[betaTesters]": "email,state" };
+    const isOwner = t => holder && t.attributes.email?.toLowerCase() === holder.username.toLowerCase();
+    if (build) {
+        const testers = await list("/v1/builds/" + build.id + "/individualTesters", fields);
+        console.log("Individual owner access", testers.find(isOwner)?.attributes.state || "none");
+    }
     for (const group of internal) {
         const path = "/v1/betaGroups/" + group.id;
-        const testers = await list(path + "/betaTesters", { "fields[betaTesters]": "firstName,lastName,state" });
-        const owner = testers.find(({ attributes: a }) =>
-            a.firstName?.toLocaleLowerCase("tr") === "ilker" && a.lastName?.toLowerCase() === "akbal");
+        const testers = await list(path + "/betaTesters", fields);
+        const owner = testers.find(isOwner);
         const assigned = build && (await list(path + "/builds")).some(row => row.id === build.id);
         console.log("Internal group automatic", group.attributes.hasAccessToAllBuilds,
-                    "owner", owner?.attributes.state || "no name match", "target build", !!assigned);
+                    "owner", owner?.attributes.state || "unconfirmed", "target build", !!assigned);
     }
 }
 
