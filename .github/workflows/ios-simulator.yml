@@ -105,12 +105,28 @@ jobs:
           echo "toolchain=$(xcodebuild -version | awk '/Build version/ {print $3}')-$(xcrun --sdk iphonesimulator --show-sdk-build-version)" >> "$GITHUB_OUTPUT"
       - name: Verify and install Godot 4.7.2 and the UI test tools
         run: bash release/ios/runner.sh tools
+      - name: Reuse the simulator adapter for this SDK and source
+        id: adapter-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/son-storekit-simulator
+          key: son-sim-adapter-${{ runner.arch }}-${{ steps.inventory.outputs.toolchain }}-${{ hashFiles('release/ios/storekit/**', 'release/ios/simulator_engine.py') }}
       - name: Compile the StoreKit 2 adapter for the selected targets
+        env:
+          ADAPTER_HIT: ${{ steps.adapter-cache.outputs.cache-hit }}
         run: |
-          python3 release/ios/storekit/build.py "$RUNNER_TEMP/son-storekit-simulator" iphonesimulator local-store
+          if [[ "$ADAPTER_HIT" != true ]]; then
+            python3 release/ios/storekit/build.py "$RUNNER_TEMP/son-storekit-simulator" iphonesimulator local-store
+          fi
           if [[ "$SON_SIGORTA_UI_ONLY" != 1 ]]; then
             python3 release/ios/storekit/build.py "$RUNNER_TEMP/son-storekit-device" iphoneos testflight
           fi
+      - name: Cache just the compiled simulator adapter
+        if: steps.adapter-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/son-storekit-simulator
+          key: ${{ steps.adapter-cache.outputs.cache-primary-key }}
       - name: Prepare the selected Godot scenarios
         run: bash release/ios/runner.sh godot
       - name: Verify XCTest touch input, screenshot capture and PNG export

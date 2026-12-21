@@ -127,9 +127,12 @@ link_settings=(LD_GENERATE_MAP_FILE=YES "LD_MAP_FILE_PATH=$link_map")
 
 if [[ "$sdk" == iphonesimulator ]]; then
     python3 "$root/release/ios/simulator_engine.py" "$xcode_dir" "${SON_SIGORTA_SIM_ENGINE_CACHE:-$stage/simulator-libs}"
+    # Godot emits the device's VALID_ARCHS even for a simulator build. Build one
+    # native simulator slice, then use the selected phone's UDID for installation.
+    sim_arch="$(uname -m)"
     xcodebuild -project "$project" -scheme SonSigorta -configuration Release \
-        -sdk iphonesimulator -destination "id=$device" -derivedDataPath "$xcode_dir/DerivedData" \
-        ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO "${link_settings[@]}" build
+        -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$xcode_dir/DerivedData" \
+        ARCHS="$sim_arch" VALID_ARCHS="$sim_arch" ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO "${link_settings[@]}" build
     app="$xcode_dir/DerivedData/Build/Products/Release-iphonesimulator/SonSigorta.app"
     if [[ "$mode" == simulator ]]; then
         xcrun simctl bootstatus "$device" -b
