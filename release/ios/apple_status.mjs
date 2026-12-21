@@ -317,16 +317,28 @@ async function distribution() {
         "filter[certificateType]": "DISTRIBUTION",
         "fields[certificates]": "certificateType,certificateContent,expirationDate"
     });
+    for (let i = 0; i < certificates.length; i++) {
+        if (!certificates[i].attributes.certificateContent) {
+            certificates[i] = (await get("/v1/certificates/" + certificates[i].id)).data;
+            if (!certificates[i]?.attributes.certificateContent) fail("Cannot check for a matching distribution identity.");
+        }
+    }
     let cert = certificates.find(match);
     if (!cert) {
         cert = await create("certificates", {
             certificateType: "DISTRIBUTION", csrContent: readFileSync(path("distribution.csr"), "utf8")
         });
+        if (!cert.attributes.certificateContent) cert = (await get("/v1/certificates/" + cert.id)).data;
         if (!match(cert)) fail("Issued certificate does not match this application's signing key and team.");
     }
-    if (Date.parse(cert.attributes.expirationDate) <= Date.now()) fail("Distribution identity has expired.");
-    console.log("Matched Son Sigorta distribution key and team.");
-    const name = "Son Sigorta App Store " + cert.id;
+    const identity = new X509Certificate(Buffer.from(cert.attributes.certificateContent, "base64"));
+    if (Date.parse(identity.validTo) <= Date.now()) fail("Distribution identity has expired.");
+    const cn = identity.subject.match(/^CN=(.*)$/m)?.[1]?.normalize("NFC") || "";
+    const holderName = cn.replace(/^Apple Distribution: /, "").replace(/ \(4WNJT722WH\)$/, "");
+    const ownerMatch = holderName.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/ı/g, "i") === "ilker akbal";
+    console.log("Apple Distribution identity verified", "account name match", ownerMatch,
+                "name has team suffix", cn.endsWith("(4WNJT722WH)"), "from", identity.validFrom, "to", identity.validTo);
+    const name = "Son Sigorta App Store RC2";
     const profiles = await list("/v1/bundleIds/" + id.id + "/profiles", {
         "fields[profiles]": "name,profileType,profileState"
     });
@@ -343,7 +355,8 @@ async function distribution() {
     if (links.length !== 1 || links[0].id !== cert.id) fail("Unexpected signing certificate in profile.");
     writeFileSync(path("distribution.cer"), Buffer.from(cert.attributes.certificateContent, "base64"), {mode: 0o600});
     writeFileSync(path("distribution.mobileprovision"), Buffer.from(profile.attributes.profileContent, "base64"), {mode: 0o600});
-    console.log("Confirmed Son Sigorta App Store profile and linked identity.");
+    console.log("Confirmed profile", name, profile.attributes.profileState, "from", profile.attributes.createdDate,
+                "to", profile.attributes.expirationDate);
 }
 
 async function main() {
