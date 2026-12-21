@@ -89,6 +89,13 @@ install_tools() {
 
 regressions() {
     local test
+    if [[ "${SON_SIGORTA_UI_ONLY:-0}" == 1 ]]; then
+        "$godot" --headless --path "$root" --editor --import --quit 2>&1 | tee "$evidence/import.log"
+        "$godot" --headless --fixed-fps 60 --path "$root" --script res://tests/campaign_ui.gd \
+            -- "--ios-fixtures=$scratch/fixtures" --shop-only 2>&1 | tee "$evidence/shop-fixture.log"
+        test -s "$scratch/fixtures/market/slot-a.save"
+        return
+    fi
     python3 -B release/iap_catalog.py
     "$godot" --headless --path "$root" --editor --import --quit 2>&1 | tee "$evidence/import.log"
     "$godot" --headless --path "$root" --check-only --script res://release/ios/check_save.gd
@@ -153,6 +160,7 @@ probe() {
     xctestrun="$(find "$harness/DerivedData/Build/Products" -maxdepth 1 -name '*.xctestrun' -print)"
     test -f "$xctestrun"
     printf '%s\n' "$xctestrun" > "$scratch/xctestrun.txt"
+    if [[ "${SON_SIGORTA_UI_ONLY:-0}" == 1 ]]; then return; fi
     boot_phone "$phone" 2>&1 | tee "$evidence/$label-boot.log"
     ui_test "$phone" "$label" testHarnessProbe
     pngs "$label" testHarnessProbe "$width" "$height" "$evidence/preflight" probe-touch
@@ -246,6 +254,7 @@ play_phone() {
         pngs "$label" testOptionalShop "$width" "$height" "$output/products/$label/$language" \
             "$language-cash250" "$language-cash750" "$language-cash2000" "$language-theme_copper" "$language-theme_night"
     done
+    if [[ "${SON_SIGORTA_UI_ONLY:-0}" == 1 ]]; then return; fi
     capture_fixture() {
         local district="$1" test="$2" order="$3"
         xcrun simctl terminate "$phone" "$bundle" >/dev/null 2>&1 || true

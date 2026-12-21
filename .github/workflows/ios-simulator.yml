@@ -88,6 +88,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'simulator' || inputs.operation == 'iphone-ui' || inputs.operation == '')
     runs-on: ${{ inputs.mac_host == 'intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 95
+    env:
+      SON_SIGORTA_UI_ONLY: ${{ inputs.operation == 'iphone-ui' && '1' || '0' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -103,11 +105,13 @@ jobs:
           echo "toolchain=$(xcodebuild -version | awk '/Build version/ {print $3}')-$(xcrun --sdk iphonesimulator --show-sdk-build-version)" >> "$GITHUB_OUTPUT"
       - name: Verify and install Godot 4.7.2 and the UI test tools
         run: bash release/ios/runner.sh tools
-      - name: Compile the StoreKit 2 adapter for simulator and iOS 15 device
+      - name: Compile the StoreKit 2 adapter for the selected targets
         run: |
           python3 release/ios/storekit/build.py "$RUNNER_TEMP/son-storekit-simulator" iphonesimulator local-store
-          python3 release/ios/storekit/build.py "$RUNNER_TEMP/son-storekit-device" iphoneos testflight
-      - name: Run Godot regressions and prepare local test scenes
+          if [[ "$SON_SIGORTA_UI_ONLY" != 1 ]]; then
+            python3 release/ios/storekit/build.py "$RUNNER_TEMP/son-storekit-device" iphoneos testflight
+          fi
+      - name: Prepare the selected Godot scenarios
         run: bash release/ios/runner.sh godot
       - name: Verify XCTest touch input, screenshot capture and PNG export
         run: bash release/ios/runner.sh probe
@@ -169,10 +173,8 @@ jobs:
           persist-credentials: false
       - name: Install verified Godot and the device template
         run: bash release/ios/runner.sh godot-tools
-      - name: Verify RC2 catalogue and save regressions
-        run: |
-          python3 release/iap_catalog.py
-          bash release/ios/runner.sh godot
+      - name: Verify the release catalogue before device packaging
+        run: python3 -B release/iap_catalog.py
       - name: Archive for an iPhone device
         if: inputs.operation != 'testflight'
         run: |
