@@ -10,6 +10,7 @@ GitHub’da **Actions → Son Sigorta iPhone acceptance → Run workflow** ile b
 
 - `apple-status` uygulama kimliğini, yükleme geçmişini, sürümü, ürün metinlerini, fiyatları, inceleme alanlarını ve iç test erişimini salt okunur denetler. Hesap bilgileri ve inceleme iletişim verileri günlüğe yazılmaz.
 - `simulator` oyun kabulünü ve ayrı yerel StoreKit testini çalıştırır. Tanımlı ürünler cihazda Apple Sandbox üzerinden ayrıca doğrulanır.
+- `iphone-ui` yalnız oyun ve ekran görüntüsü kabulünü tekrarlar. Apple Silicon kapasitesi doluysa `mac_host` olarak `intel` seçilebilir. Bu seçenek resmi şablondaki x86_64 simülatör kitaplığını kullanır. Her iki sunucuda cihaz çıktısı arm64’tür.
 - `device-archive` imzasız arm64 cihaz arşivinde gerçek StoreKit köprüsünü, sürümü, kimliği ve paket sınırını doğrular. PR kontrolleri için imza anahtarı gerekmez.
 - `testflight` mevcut sürüm ve build kayıtlarını yeniden kontrol eder. Kullanılmış veya daha düşük bir numarada yüklemeyi durdurur. Yeni cihaz arşivini yalnız Son Sigorta ekibinde otomatik imza ve App Store Connect yüklemesine verir. Ardından Apple işleme durumunu sorgular. Zaman aşımında tekrar yüklemek yerine `apple-status` ile sonucu kontrol et.
 - `owner-access` yalnız hesap sahibi tarafından elle başlatılır. İşlenmiş, süresi geçmemiş ve iç teste hazır build’i doğrular. Hesap sahibinin erişimi yoksa tek build ve tek kişi için otomatik dağıtımı kapalı bir iç test grubu oluşturur. Apple’ın gönderdiği davetin kabulü ve fiziksel kurulum ayrı durumlardır.
@@ -18,7 +19,7 @@ Apple işlemleri için depodaki `SON_SIGORTA_APPLE_TEAM_ID` değişkeni ile `SON
 
 ## Ön kontrol
 
-Apple Silicon macOS runner, seçili Xcode ve iOS SDK sürümlerini kaydeder. Kurulu iPhone 17 Pro ve varsa iPhone 17 Pro Max modellerinden SDK ile uyumlu en yeni çalışma ortamını seçer. Godot 4.7.2 ve şablonlar sürüm özetiyle birlikte doğrulanır. Resmî iOS şablonunun gerçek arm64 simülatör arşivleri denetlenir. Faz 1–5 ve temiz kampanya yürütülür. XCTest ön kontrolü bir test ekranına dokunma girdisi gönderir, sonucu görüntüden okur ve PNG dönüşümünü sınar. Bu adımlar Apple Team ID’den bağımsızdır.
+macOS çalıştırıcısı seçili Xcode ve iOS SDK sürümlerini kaydeder. Kurulu iPhone 17 Pro ve varsa iPhone 17 Pro Max modellerinden SDK ile uyumlu en yeni çalışma ortamını seçer. Godot 4.7.2 ve şablonlar sürüm özetiyle birlikte doğrulanır. Resmî iOS şablonunun gerçek arm64 simülatör arşivleri denetlenir. Faz 1–5 ve temiz kampanya yürütülür. XCTest ön kontrolü bir test ekranına dokunma girdisi gönderir, sonucu görüntüden okur ve PNG dönüşümünü sınar. Bu adımlar Apple Team ID’den bağımsızdır.
 
 Simülatörün ilk açılışı en fazla 300 saniye beklenir. Süre aşılırsa açılış günlüğüyle birlikte açık bir altyapı hatası verilir. XCTest kabul şemasında debugger bağlantısı kapalıdır. Başarısız UI testinde tam `.xcresult` paketi ve ekleri kanıt arşivine alınır.
 
