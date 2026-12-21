@@ -1,5 +1,7 @@
 # Son Sigorta RC2 · TestFlight teslimi
 
+> 9 Aralık tarihli kaynak birleştirme kaydı. Güncel [iş akışı](README.md) ve [doğrulama sonuçları](../../IAP_TEST_REPORT.md) ayrı tutulur.
+
 9 Aralık 2026. RC2 kaynakları ile PR #2 cihaz arşivi/yükleme altyapısını birleştiren dal: `release/rc2-testflight`.
 
 ## Hedef

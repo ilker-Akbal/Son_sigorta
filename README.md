@@ -4,7 +4,11 @@ Son Sigorta, bir mahallenin elektrik şebekesini yönettiğin dikey ekranlı bir
 
 ## 1.0.0 RC2
 
-İsteğe bağlı Mağaza üç kasa paketi ve iki görsel tema içerir. Gerçek ödemeler kapalıdır. Onay bekleyen fiyatlar ve inceleme görselleri ürün matrisinde listelenir. [Ürün kataloğu](IAP_PRODUCT_CATALOG.md) · [Yayın kontrol listesi](IAP_RELEASE_CHECKLIST.md) · [Satın alma testleri](IAP_TEST_REPORT.md)
+Dört mahalleyi ve tüm finalleri ücretsiz oynayabilirsin. iPhone’da ana menüden veya duraklatma ekranından **Mağaza**’yı aç. Bakır ve Gece temalarını harita üzerinde inceleyebilirsin. İlk mahalle devrinden sonra kasa paketleri de açılır. Paketi seç, paranın gideceği mahalleyi ve yeni bakiyeyi kontrol et. Fiyatı App Store gösterir. Prestij çarpanı bu paketlere uygulanmaz.
+
+Kalıcı temaları aynı Apple hesabıyla **Satın almaları geri yükle** üzerinden geri alabilirsin. Kullanılan kasa paketleri yeniden verilmez. Kampanya ve mahalle bakiyeleri cihazda saklanır. Windows ve Android’de mevcut temaların varsa **Hat temaları** bölümünden değiştirebilirsin.
+
+Apple’da üç kasa paketinin ve iki temanın TR/EN metinleri, Türkiye baz fiyatları ve inceleme görselleri kayıtlı. Uygulama ve beş ürün 175 ülke ve bölge için tanımlı. [Ürün kataloğu](IAP_PRODUCT_CATALOG.md) · [Yayın kontrol listesi](IAP_RELEASE_CHECKLIST.md) · [Satın alma testleri](IAP_TEST_REPORT.md) · [iPhone kabulü](release/ios/README.md)
 
 ## 1.0.0 RC1 dağıtımı
 
@@ -12,7 +16,7 @@ Windows x64 ZIP’ini yeni bir klasöre çıkar ve içindeki `SonSigorta.exe`yi 
 
 [Windows dağıtım ZIP’i](build/releases/1.0.0-RC1/windows/SonSigorta-1.0.0-RC1-Windows-x64.zip) · [Çıktı listesi](build/releases/1.0.0-RC1/CIKTILAR.md) · [Faz 6 raporu](FAZ6_RAPORU.md) · [iPhone derleme kılavuzu](build/releases/1.0.0-RC1/ios/IOS_DERLEME.md)
 
-Özel GitHub deposundaki iPhone kabulü, Godot 4.7.2 ve Xcode ile elle başlatılabilir. Uygulamanın normal dokunma akışını ve App Store görüntülerini XCTest ile doğrular. [iPhone simülatör kabulü](release/ios/README.md)
+GitHub Actions üzerinden iPhone kabulü, Godot 4.7.2 ve Xcode ile elle başlatılabilir. Uygulamanın normal dokunma akışını ve App Store görüntülerini XCTest ile doğrular. [iPhone simülatör kabulü](release/ios/README.md)
 
 ## Windows’ta geliştir
 
