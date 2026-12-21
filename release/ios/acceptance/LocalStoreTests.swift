@@ -39,6 +39,8 @@ final class LocalStoreTests: XCTestCase {
     func testVerifiedPurchaseFinishRestoreAndRefund() async throws {
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "LocalProducts", withExtension: "storekit"))
         let session = try SKTestSession(contentsOf: fixture)
+        session.storefront = "TUR"
+        session.locale = Locale(identifier: "tr_TR")
         session.disableDialogs = true
         session.clearTransactions()
         defer { session.clearTransactions() }
@@ -55,12 +57,20 @@ final class LocalStoreTests: XCTestCase {
             XCTFail("Expected five local StoreKit products, received \(storeProducts.keys.sorted())")
             return
         }
+        let items = try await Product.products(for: Array(kinds.keys))
+        XCTAssertEqual(items.count, 5)
+        for item in items {
+            XCTAssertGreaterThan(item.price, 0)
+            XCTAssertEqual(storeProducts[item.id], item.displayPrice)
+            XCTAssertEqual(item.priceFormatStyle.currencyCode, "TRY")
+            print("Local StoreKit price", item.id, item.displayPrice)
+        }
         print("StoreKitTest resolved all five canonical products")
 
-        let cash = "com.sonsigorta.game.cash250"
         let theme = "com.sonsigorta.game.theme_copper"
         var themeID = ""
-        for sku in [cash, theme] {
+        var themes = Set<String>()
+        for sku in kinds.keys.sorted() {
             let nonce = UUID().uuidString.lowercased()
             try command("buy", ["sku": sku, "intent": nonce])
             let receipt = try await next("verified") { $0["sku"] as? String == sku && $0["intent"] as? String == nonce }
@@ -75,13 +85,15 @@ final class LocalStoreTests: XCTestCase {
             XCTAssertFalse(afterCommit)
             print("StoreKitTest verified purchase and deferred finish for \(sku)")
             if sku == theme { themeID = id }
+            if kinds[sku] == "non_consumable" { themes.insert(id) }
         }
         try command("restore")
         let owned = try await next("ownership")
-        XCTAssertEqual(owned["ids"] as? [String], [themeID], "Only the permanent theme restores")
+        XCTAssertEqual(Set(try XCTUnwrap(owned["ids"] as? [String])), themes)
+        XCTAssertEqual(themes.count, 2)
         let themePurchase = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == theme })
         try session.refundTransaction(identifier: try XCTUnwrap(UInt(exactly: themePurchase.identifier)))
         _ = try await next("verified") { $0["id"] as? String == themeID && $0["revoked"] as? Bool == true }
-        print("StoreKitTest restored only the theme and verified its refund")
+        print("StoreKitTest restored only both permanent themes and verified the copper refund")
     }
 }

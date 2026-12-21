@@ -73,7 +73,11 @@ if [[ "$sdk" == iphonesimulator && -n "${SON_SIGORTA_BUILT_SIM_STOREKIT:-}" ]]; 
     mkdir -p "$plugin"
     cp "$SON_SIGORTA_BUILT_SIM_STOREKIT/libSonStoreKit.a" "$SON_SIGORTA_BUILT_SIM_STOREKIT/SonStoreKit.gdip" "$plugin/"
 else
-    python3 "$root/release/ios/storekit/build.py" "$plugin" "$sdk"
+    store_mode=default
+    if [[ "$mode" == testflight || "$mode" == device-archive ]]; then
+        store_mode=testflight
+    fi
+    python3 "$root/release/ios/storekit/build.py" "$plugin" "$sdk" "$store_mode"
 fi
 SON_SIGORTA_APPLE_TEAM_ID="$team" python3 - "$stage/export_presets.cfg" "$build_number" <<'PY'
 import configparser
@@ -176,6 +180,14 @@ grep -F '/StoreKit.framework/StoreKit' "$xcode_dir/linked-frameworks.txt"
 printf '%s\n' 'Verified the native SonStoreKit bridge and StoreKit framework in the app.'
 
 if [[ "$sdk" == iphoneos ]]; then
+    if find "$app" \( -name '*.storekit' -o -name '*.save' -o -name '*.p8' -o -name '*StoreKitTest*' \) -print -quit | grep -q .; then
+        printf 'Unexpected simulator or private file in the device app.\n' >&2
+        exit 1
+    fi
+    if grep -Fq 'StoreKitTest.framework' "$xcode_dir/linked-frameworks.txt"; then
+        printf 'Unexpected test framework in the device app.\n' >&2
+        exit 1
+    fi
     [[ "$(lipo -archs "$executable")" == arm64 ]]
     [[ "$(plist_value DTPlatformName)" == iphoneos ]]
     [[ "$(plist_value CFBundleSupportedPlatforms:0)" == iPhoneOS ]]

@@ -149,7 +149,7 @@ probe() {
     xcrun swiftc "$root/release/ios/opaque_png.swift" -o "$tools/opaque_png"
     xcodebuild build-for-testing -project "$project" -scheme Acceptance -configuration Debug \
         -destination "id=$phone" -derivedDataPath "$harness/DerivedData" \
-        ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$evidence/harness-build.log"
+        ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- 2>&1 | tee "$evidence/harness-build.log"
     xctestrun="$(find "$harness/DerivedData/Build/Products" -maxdepth 1 -name '*.xctestrun' -print)"
     test -f "$xctestrun"
     printf '%s\n' "$xctestrun" > "$scratch/xctestrun.txt"
@@ -219,8 +219,6 @@ play_phone() {
     mkdir -p "$results"
     boot_phone "$phone"
     xcrun simctl install "$phone" "$app"
-    ui_test "$phone" "$label" testOptionalShop
-    pngs "$label" testOptionalShop "$width" "$height" "$results" shop-tr
     ui_test "$phone" "$label" testFreshTurkishAndSave
     save_proof "$phone" active | tee "$results/saved-active-v4.txt"
     pass_saved_progress "$results/saved-active-v4.txt"
@@ -240,6 +238,14 @@ play_phone() {
     pngs "$label" testFreshEnglish "$width" "$height" "$captures/en-US" en-01-cinar
 
     container="$(xcrun simctl get_app_container "$phone" "$bundle" data)"
+    xcrun simctl terminate "$phone" "$bundle" >/dev/null 2>&1 || true
+    python3 "$support" fixture "$container" "$scratch/fixtures/market" | tee "$results/shop-fixture.txt"
+    ui_test "$phone" "$label" testOptionalShop
+    pngs "$label" testOptionalShop "$width" "$height" "$results" shop-tr shop-en-large
+    for language in tr en; do
+        pngs "$label" testOptionalShop "$width" "$height" "$output/products/$label/$language" \
+            "$language-cash250" "$language-cash750" "$language-cash2000" "$language-theme_copper" "$language-theme_night"
+    done
     capture_fixture() {
         local district="$1" test="$2" order="$3"
         xcrun simctl terminate "$phone" "$bundle" >/dev/null 2>&1 || true
@@ -273,6 +279,7 @@ game() {
     exported="$(tail -n 1 "$evidence/godot-xcode-build.log")"
     app="$exported/DerivedData/Build/Products/Release-iphonesimulator/SonSigorta.app"
     test -d "$app"
+    codesign --force --deep --sign - "$app"
     if find "$app" -type f \( -name '*.save' -o -name '*.v3' -o -name '*.mobileprovision' \) | grep .; then
         printf '%s\n' 'Unexpected embedded test or signing data.' >&2
         exit 1

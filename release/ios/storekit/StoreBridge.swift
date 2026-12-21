@@ -26,8 +26,8 @@ private final class Mailbox: @unchecked Sendable {
 @MainActor
 private final class StoreBridge {
     static let shared = StoreBridge()
-    // RC2 cannot charge a storefront. Enabling checkout requires a reviewed source change.
-    #if SON_SIGORTA_STOREKIT_TEST && targetEnvironment(simulator)
+    // Only the explicit device delivery path and the isolated StoreKit test enable checkout.
+    #if (SON_SIGORTA_TESTFLIGHT && !targetEnvironment(simulator)) || (SON_SIGORTA_STOREKIT_TEST && targetEnvironment(simulator))
     static let checkoutEnabled = true
     #else
     static let checkoutEnabled = false
@@ -36,6 +36,7 @@ private final class StoreBridge {
     private var products = [String: Product]()
     private var outstanding = [String: Transaction]()
     private var listener: Task<Void, Never>?
+    private var catalogRequest = 0
 
     func run(_ command: String, _ args: [String: Any]) async {
         switch command {
@@ -47,7 +48,7 @@ private final class StoreBridge {
                     for await result in Transaction.updates { _ = deliver(result) }
                 }
             }
-            Mailbox.shared.send(["event": "ready", "market": "ios", "checkout": Self.checkoutEnabled])
+            Mailbox.shared.send(["event": "ready", "market": "ios", "checkout": Self.checkoutEnabled && AppStore.canMakePayments])
             for await result in Transaction.unfinished { _ = deliver(result) }
             await entitlements(reconcile: false)
             // A refund can occur while the process is stopped. A missing/offline result
@@ -59,36 +60,82 @@ private final class StoreBridge {
                 }
             }
         case "catalog":
+            catalogRequest += 1
+            let request = catalogRequest
+            products.removeAll()
+            guard AppStore.canMakePayments else { status("restricted"); return }
             do {
                 let found = try await Product.products(for: Array(kinds.keys))
-                products = Dictionary(uniqueKeysWithValues: found.filter { matches($0.id, $0.type) }.map { ($0.id, $0) })
-                Mailbox.shared.send(["event": "catalog", "prices": products.mapValues { $0.displayPrice }])
-            } catch { status("offline") }
+                guard request == catalogRequest else { return }
+                products = Dictionary(uniqueKeysWithValues: found.filter {
+                    matches($0.id, $0.type) && $0.price > 0 && !$0.displayPrice.isEmpty
+                }.map { ($0.id, $0) })
+                Mailbox.shared.send(["event": "catalog", "checkout": Self.checkoutEnabled && AppStore.canMakePayments,
+                                     "prices": products.mapValues { $0.displayPrice }])
+            } catch {
+                if request == catalogRequest { report(error) }
+            }
         case "buy":
+            guard AppStore.canMakePayments else { status("restricted", args["intent"] as? String); return }
             guard Self.checkoutEnabled, let sku = args["sku"] as? String, let product = products[sku],
                   let nonce = args["intent"] as? String, let uuid = UUID(uuidString: nonce) else {
-                status("blocked", args["intent"] as? String)
+                status("unavailable", args["intent"] as? String)
                 return
             }
             do {
-                switch try await product.purchase(options: [.appAccountToken(uuid)]) {
-                case .success(let result): _ = deliver(result)
+                // A storefront or price can change while the sheet is open.
+                let request = catalogRequest
+                let current = try await Product.products(for: [sku])
+                guard request == catalogRequest, let offer = current.first, offer.id == sku,
+                      matches(sku, offer.type), offer.price == product.price, offer.displayPrice == product.displayPrice else {
+                    status("unavailable", nonce)
+                    return
+                }
+                switch try await offer.purchase(options: [.appAccountToken(uuid)]) {
+                case .success(let result):
+                    guard case .verified(let transaction) = result, transaction.productID == sku,
+                          transaction.appAccountToken == uuid else {
+                        status("failed", nonce)
+                        return
+                    }
+                    if !deliver(result) { status("failed", nonce) }
                 case .userCancelled: status("cancelled", nonce)
                 case .pending: status("pending", nonce)
-                @unknown default: status("failed")
+                @unknown default: status("failed", nonce)
                 }
-            } catch { status("failed", nonce) }
+            } catch { report(error, nonce) }
         case "restore":
             do {
                 try await AppStore.sync()
                 await entitlements(reconcile: true)
-            } catch { status("offline") }
+            } catch { report(error) }
         case "finish":
             guard let id = args["id"] as? String, let tx = outstanding[id], tx.productID == args["sku"] as? String else { return }
             await tx.finish()
             outstanding.removeValue(forKey: id)
         default: break
         }
+    }
+
+    private func report(_ error: Error, _ nonce: String? = nil) {
+        var state = AppStore.canMakePayments ? "failed" : "restricted"
+        if let store = error as? StoreKitError {
+            switch store {
+            case .userCancelled: state = "cancelled"
+            case .networkError: state = "offline"
+            case .notAvailableInStorefront: state = "unavailable"
+            default: break
+            }
+        } else if let purchase = error as? Product.PurchaseError {
+            switch purchase {
+            case .productUnavailable: state = "unavailable"
+            case .purchaseNotAllowed: state = "restricted"
+            default: break
+            }
+        } else if error is URLError {
+            state = "offline"
+        }
+        status(state, nonce)
     }
 
     private func matches(_ sku: String, _ type: Product.ProductType) -> Bool {

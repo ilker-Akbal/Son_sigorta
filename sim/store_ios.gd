@@ -10,6 +10,7 @@ func start(kinds: Dictionary) -> void:
 	_kinds = kinds
 	if ClassDB.class_exists("SonStoreKit"):
 		_bridge = ClassDB.instantiate("SonStoreKit")
+		supported = _bridge != null
 		_command("start", {"kinds": kinds})
 	set_process(_bridge != null)
 
@@ -52,6 +53,8 @@ func _process(delta: float) -> void:
 			_verified_receipt = event
 			store_event.emit({"event": "verified"})
 			continue
-		if event.event == "ready":
+		if event.has("checkout"):
 			checkout = event.checkout
+		if event.get("state") == "restricted":
+			checkout = false
 		store_event.emit(event)

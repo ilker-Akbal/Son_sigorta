@@ -13,10 +13,14 @@ const NIGHT := "com.sonsigorta.game.theme_night"
 class SimulatedStore extends Provider:
 	var last_intent := ""
 	var finishes: Array = []
+	var delay_catalog := false
 	func start(_kinds: Dictionary) -> void:
 		market = "test"
+		supported = true
 		checkout = true
 	func refresh() -> void:
+		if delay_catalog:
+			return
 		var labels := {}
 		for sku in Ledger.products:
 			labels[sku] = "STORE_DISPLAY_LABEL"
@@ -70,6 +74,7 @@ func _run() -> void:
 	shop.open()
 	_expect(not shop.can_buy(CASH) and shop.can_buy(COPPER), "first transfer gates only cash")
 	_week_after_transfer()
+	_store_states()
 	_transactions()
 	_active_shift_delivery()
 	_ownership()
@@ -93,7 +98,7 @@ func _catalogue() -> void:
 	_expect(Ledger.products.size() == 5, "five canonical products")
 	for suffix: String in suffixes:
 		var product: Dictionary = Ledger.products["com.sonsigorta.game." + suffix]
-		_expect(product.price == "price_pending", "no invented prices")
+		_expect(not product.has("price"), "runtime catalog cannot supply prices")
 		for lang: String in ["tr", "en"]:
 			var copy: Array = product[lang]
 			_expect(copy.size() == 2 and copy[0].length() in range(1, 31) and copy[1].length() in range(1, 46), "Apple localization limits")
@@ -160,6 +165,25 @@ func _migrate_slots() -> void:
 		file.close()
 		_reopen()
 		_expect(session.game.state.ward == old.ward and session.game.state.saved_wards == old.saved_wards, "corrupt v4 recovers the intact v3 slot")
+
+
+func _store_states() -> void:
+	mock.delay_catalog = true
+	shop.refresh()
+	_expect(shop.status == "loading" and not shop.can_buy(CASH), "refresh cannot offer a cached price")
+	shop._timeout()
+	_expect(shop.status == "offline" and shop.prices.is_empty(), "connection timeout has a retryable state")
+	mock.store_event.emit({"event": "catalog", "prices": {CASH: " ", COPPER: "STORE_DISPLAY_LABEL", "unknown": "?"}})
+	_expect(shop.prices.size() == 1 and not shop.can_buy(CASH) and shop.can_buy(COPPER), "partial catalog needs a valid price per product")
+	mock.store_event.emit({"event": "catalog", "prices": {}})
+	_expect(shop.status == "unavailable" and not shop.can_buy(COPPER), "empty store has a terminal state")
+	mock.delay_catalog = false
+	shop.refresh()
+	shop.buy(COPPER)
+	mock.outcome("restricted")
+	_expect(shop.status == "restricted" and not shop.can_buy(COPPER) and not session.game.state.shop.intents.has(mock.last_intent), "restrictions stop checkout and clear this request")
+	shop.refresh()
+	_expect(shop.can_buy(CASH), "online store recovers after a manual refresh")
 
 
 func _transactions() -> void:
@@ -298,11 +322,16 @@ func _android_adapter() -> void:
 	var item := {"package_name": "com.sonsigorta.game", "product_ids": PackedStringArray([CASH]),
 		"quantity": 1, "purchase_token": "synthetic", "purchase_state": Billing.PurchaseState.PENDING,
 		"is_acknowledged": false}
+	var base := {"purchase_option_id": "regular", "formatted_price": "STORE_DISPLAY_LABEL", "price_amount_micros": 1000000}
+	var offers := [{"offer_id": "discount", "price_amount_micros": 1, "formatted_price": "discount"},
+		{"price_amount_micros": 0, "formatted_price": "zero"}, base]
+	adapter._products({"response_code": 0, "product_details": [{"product_id": CASH, "product_type": "inapp", "one_time_purchase_offer_details_list": offers}]})
+	_expect(events.back().prices.get(CASH) == base.formatted_price and adapter._offers.get(CASH) == "regular" and not adapter.checkout, "Play price follows the base option and the verification gate")
 	adapter._purchases({"response_code": 0, "purchases": [item]}, false)
 	_expect(events.back().state == "pending", "native Play PENDING does not verify or deliver")
 	item.purchase_state = Billing.PurchaseState.PURCHASED
 	adapter._purchases({"response_code": 0, "purchases": [item]}, false)
-	_expect(events.back().state == "blocked" and client.consumptions.is_empty(), "PURCHASED alone cannot grant or consume")
+	_expect(events.back().state == "unavailable" and client.consumptions.is_empty(), "PURCHASED alone cannot grant or consume")
 	adapter._purchases({"response_code": 1}, false)
 	_expect(events.back().state == "cancelled", "native Play cancellation mapped")
 	adapter._purchases({"response_code": 12}, true)
@@ -344,10 +373,25 @@ func _normal_ui() -> void:
 	var screen: Control = load("res://main.tscn").instantiate()
 	root.add_child(screen)
 	_expect(screen.shop.provider.market == "desktop" and not screen.shop.provider.checkout, "desktop release path has no checkout")
+	_expect(not screen.shop_button.visible and not screen.shop.visible_to_player(), "no shop without platform support or saved themes")
+	var book: Dictionary = screen.game.state.shop
+	book.receipts["desktop-theme".sha256_text()] = {"sku": COPPER, "market": "ios", "revoked": false, "present": true}
+	screen._refresh()
 	screen.shop_button.pressed.emit()
 	await process_frame
-	_expect(screen.sheets.kind == "shop" and screen.sheets.find_child("Product_cash250", true, false).disabled, "normal TR shop and disabled cash control")
+	_expect(screen.sheets.kind == "shop" and not screen.sheets.find_child("Product_cash250", true, false), "only owned themes appear on desktop")
+	_expect(not screen.sheets.find_child("Action_shop_restore", true, false), "unsupported restore is hidden")
+	screen.sheets.find_child("Product_theme_copper", true, false).pressed.emit()
+	screen.sheets.find_child("Action_shop_use", true, false).pressed.emit()
+	_expect(screen.game.state.shop.selected == COPPER and not screen.sheets.find_child("Action_shop_buy", true, false), "owned theme can be selected without a store")
 	screen._go_back()
+	screen._go_back()
+	var temporary_shop := TestShop.new()
+	temporary_shop.session = screen.session
+	screen.add_child(temporary_shop)
+	screen.shop = temporary_shop
+	screen.sheets.shop = temporary_shop
+	temporary_shop.changed.connect(func() -> void: screen.sheets.rebuild())
 	screen._choose("show_settings")
 	screen._choose("language", "en")
 	screen._choose("large_text")
@@ -356,6 +400,20 @@ func _normal_ui() -> void:
 	await process_frame
 	var restore: Button = screen.sheets.find_child("Action_shop_restore", true, false)
 	_expect(restore.text == "Restore purchases" and restore.is_visible_in_tree() and screen.shop_button.text == "Shop", "large-text EN shop and accessible restore")
-	restore.pressed.emit()
-	_expect(screen.shop.status == "blocked" and screen.game.state.shop.receipts.is_empty(), "desktop restore gives no reward")
+	screen.sheets.find_child("Product_theme_night", true, false).pressed.emit()
+	await process_frame
+	var buy: Button = screen.sheets.find_child("Action_shop_buy", true, false)
+	_expect(buy.text == "Buy ? STORE_DISPLAY_LABEL" and not buy.disabled, "only the storefront supplies the purchase label")
+	buy.pressed.emit()
+	var store: SimulatedStore = temporary_shop.provider
+	store.receipt("night", NIGHT, store.last_intent)
+	screen.sheets.find_child("Action_shop_use", true, false).pressed.emit()
+	_expect(screen.game.state.shop.selected == NIGHT, "select verified permanent night theme")
+	screen._go_back()
+	screen.sheets.find_child("Product_cash250", true, false).pressed.emit()
+	_expect(screen.sheets.find_child("Action_shop_buy", true, false).disabled, "locked credits remain visible before first transfer")
+	store.outcome("offline")
+	_expect(not screen.sheets.find_child("Action_shop_buy", true, false) and screen.sheets.find_child("Action_shop_retry", true, false) != null, "offline product offers retry without an unpriced purchase button")
+	screen.sheets.find_child("Action_shop_retry", true, false).pressed.emit()
+	_expect(screen.shop.status == "available", "retry loads product data")
 	screen.free()
