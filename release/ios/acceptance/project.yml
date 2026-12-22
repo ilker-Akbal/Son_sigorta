@@ -45,7 +45,10 @@ targets:
   AcceptanceUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [AcceptanceTests.swift]
+    sources:
+      - AcceptanceTests.swift
+      - path: LocalProducts.storekit
+        buildPhase: resources
     dependencies:
       - target: AcceptanceHost
     settings:

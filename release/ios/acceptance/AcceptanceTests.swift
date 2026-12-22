@@ -1,7 +1,6 @@
 import XCTest
 import Vision
-
-private let gameID = "com.sonsigorta.game"
+import StoreKitTest
 
 private struct Word {
     let text: String
@@ -139,14 +138,69 @@ final class AcceptanceTests: XCTestCase {
     }
 
     @MainActor
-    func testOptionalShop() throws {
+    func testCreateShopSaveDirectory() throws {
         let screen = try launch("tr")
-        try screen.tap("Mağaza")
+        try screen.tap("Yeni Oyun")
+        _ = try screen.waitFor("Çınar Mahallesi")
+        screen.app.terminate()
+    }
+
+    @MainActor
+    func testOptionalShop() throws {
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "LocalProducts", withExtension: "storekit"))
+        let session = try SKTestSession(contentsOf: fixture)
+        session.storefront = "TUR"
+        session.locale = Locale(identifier: "tr_TR")
+        session.clearTransactions()
+        defer { session.clearTransactions() }
+        let screen = try launch("tr")
+        try inspectShop(screen, english: false)
+        try screen.tap("Ayarlar")
+        try screen.tap("English")
+        try screen.tap("Large text Off", exact: false)
+        try screen.tap("Close", in: 0.7...1)
+        try inspectShop(screen, english: true)
+    }
+
+    @MainActor
+    private func inspectShop(_ screen: GameScreen, english: Bool) throws {
+        let language = english ? "en" : "tr"
+        let back = english ? "Back to products" : "Ürünlere dön"
+        let buy = english ? "Buy" : "Satın al"
+        let items = [
+            ("cash250", "250 Kasa Parası", "250 District Credits"),
+            ("cash750", "750 Kasa Parası", "750 District Credits"),
+            ("cash2000", "2000 Kasa Parası", "2000 District Credits"),
+            ("theme_copper", "Bakır Hat Teması", "Copper Grid Theme"),
+            ("theme_night", "Gece Hat Teması", "Night Grid Theme")
+        ]
+        try screen.tap(english ? "Shop" : "Mağaza")
         _ = try screen.waitFor("App Store")
-        _ = try screen.waitFor("250 Kasa Parası")
-        keep(try screen.waitFor("Satın almaları geri yükle", in: 0.6...1), as: "shop-tr")
-        try screen.tap("Kapat", in: 0.7...1)
-        _ = try screen.waitFor("Yeni Oyun")
+        let listing = try screen.wait("store response and restore control", for: 35) { frame in
+            frame.find(english ? "Restore purchases" : "Satın almaları geri yükle", in: 0.6...1) != nil &&
+                frame.find(english ? "Loading products" : "Ürünler yükleniyor", exact: false) == nil
+        }
+        keep(listing, as: english ? "shop-en-large" : "shop-tr")
+        for (suffix, tr, en) in items {
+            let name = english ? en : tr
+            try screen.tap(name, exact: false)
+            let panel = try screen.waitFor(back, in: 0.7...1)
+            XCTAssertNotNil(panel.find(name, exact: false))
+            XCTAssertNotNil(panel.find(english ? (suffix.hasPrefix("cash") ? "district" : "grid") :
+                                       (suffix.hasPrefix("cash") ? "mahalle" : "görünüm"), exact: false))
+            if let button = panel.find(buy, in: 0.55...0.96, exact: false) {
+                XCTAssertTrue(button.text.contains(where: { $0.isNumber }))
+                XCTAssertGreaterThan(button.bounds.minY, 0.035)
+                print("StoreKit UI \(language) \(suffix) \(button.text)")
+            } else {
+                XCTAssertNotNil(panel.find(english ? "Try again" : "Tekrar dene"))
+                print("No storefront offer in simulator for \(language) \(suffix)")
+            }
+            keep(panel, as: "\(language)-\(suffix)")
+            try screen.tap(back, from: panel, in: 0.7...1)
+        }
+        try screen.tap(english ? "Close" : "Kapat", in: 0.7...1)
+        _ = try screen.waitFor(english ? "New Game" : "Yeni Oyun")
     }
 
     @MainActor
@@ -202,7 +256,7 @@ final class AcceptanceTests: XCTestCase {
 
     @MainActor
     private func launch(_ language: String) throws -> GameScreen {
-        let screen = GameScreen(app: XCUIApplication(bundleIdentifier: gameID))
+        let screen = GameScreen(app: XCUIApplication())
         screen.app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "tr" ? "tr_TR" : "en_US"]
         screen.app.launch()
         // A fresh installation may still show the engine splash after XCTest reports the process idle.

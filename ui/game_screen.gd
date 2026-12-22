@@ -378,7 +378,8 @@ func _refresh_menu() -> void:
 	continue_button.text = words.text("continue")
 	new_button.text = words.text("new")
 	settings_button.text = words.text("settings")
-	shop_button.text = words.text("shop")
+	shop_button.visible = shop.visible_to_player()
+	shop_button.text = words.text("shop" if shop.provider.supported else "shop_themes")
 	Paint.button_style(new_button, "quiet" if game.has_campaign() else "accent")
 	var notice := ""
 	if session.store.recovered:
@@ -772,9 +773,15 @@ func _refresh_battery(battery: Dictionary, grid: Dictionary) -> void:
 func _choose(action: String, value: Variant = "") -> void:
 	match action:
 		"shop":
+			if not shop.visible_to_player():
+				return
 			shop_parent = sheets.kind
+			sheets.product_id = ""
 			_open("shop")
 			shop.open()
+		"shop_details":
+			sheets.product_id = value
+			sheets.rebuild(false)
 		"close_shop":
 			if shop_parent == "pause":
 				_open("pause")
@@ -789,7 +796,7 @@ func _choose(action: String, value: Variant = "") -> void:
 			shop.restore()
 		"shop_retry":
 			shop.provider.resume()
-			shop.open()
+			shop.refresh()
 		"shop_theme":
 			if _apply(action, value):
 				_refresh()
@@ -975,6 +982,8 @@ func _notification(what: int) -> void:
 			backgrounded = false
 			if is_node_ready():
 				shop.provider.resume()
+				if sheets.kind == "shop" and shop.status != "waiting":
+					shop.refresh()
 		NOTIFICATION_APPLICATION_FOCUS_OUT: unfocused = true
 		NOTIFICATION_APPLICATION_FOCUS_IN: unfocused = false
 		NOTIFICATION_WM_GO_BACK_REQUEST:
@@ -1003,7 +1012,7 @@ func _go_back() -> void:
 	if sheets.kind == "save_error":
 		return
 	if sheets.kind == "shop":
-		_choose("close_shop")
+		_choose("close_shop" if sheets.product_id.is_empty() else "shop_details")
 	elif sheets.kind == "purchase":
 		_open("workshop")
 	elif sheets.kind == "settings":

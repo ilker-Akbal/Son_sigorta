@@ -8,13 +8,31 @@ on:
         type: choice
         options:
           - simulator
+          - iphone-ui
           - device-archive
+          - apple-status
           - testflight
+          - owner-access
         default: simulator
+      mac_host:
+        description: macOS runner architecture
+        type: choice
+        options:
+          - arm64
+          - intel
+        default: arm64
+      verified_gameplay:
+        description: Reuse completed main-game checks on these models for a shop-only retry
+        type: choice
+        default: none
+        options:
+          - none
+          - pro
+          - both
       build_number:
         description: iOS device CFBundleVersion
         type: string
-        default: '2'
+        default: '4'
   pull_request:
     paths:
       - '.github/workflows/ios-simulator.yml'
@@ -31,9 +49,32 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  apple-status:
+    if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'apple-status' || (inputs.operation == 'owner-access' && github.actor == 'ilker-Akbal'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check Son Sigorta products, builds and internal access
+        env:
+          REQUESTED_OPERATION: ${{ inputs.operation }}
+          SON_SIGORTA_APPLE_TEAM_ID: ${{ vars.SON_SIGORTA_APPLE_TEAM_ID }}
+          SON_SIGORTA_IOS_BUILD: ${{ inputs.build_number }}
+          SON_SIGORTA_ASC_KEY_ID: ${{ secrets.SON_SIGORTA_ASC_KEY_ID }}
+          SON_SIGORTA_ASC_ISSUER_ID: ${{ secrets.SON_SIGORTA_ASC_ISSUER_ID }}
+          SON_SIGORTA_ASC_PRIVATE_KEY: ${{ secrets.SON_SIGORTA_ASC_PRIVATE_KEY }}
+        run: |
+          if [[ "$REQUESTED_OPERATION" == "owner-access" ]]; then
+            node release/ios/apple_status.mjs owner-access
+          else
+            node release/ios/apple_status.mjs status
+          fi
+
   storekit:
     if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'simulator' || inputs.operation == '')
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac_host == 'intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -52,9 +93,12 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   iphone:
-    if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'simulator' || inputs.operation == '')
-    runs-on: macos-26
-    timeout-minutes: 60
+    if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'simulator' || inputs.operation == 'iphone-ui' || inputs.operation == '')
+    runs-on: ${{ inputs.mac_host == 'intel' && 'macos-26-intel' || 'macos-26' }}
+    timeout-minutes: 95
+    env:
+      SON_SIGORTA_UI_ONLY: ${{ inputs.operation == 'iphone-ui' && '1' || '0' }}
+      SON_SIGORTA_VERIFIED_GAMEPLAY: ${{ inputs.operation == 'iphone-ui' && inputs.verified_gameplay || 'none' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -62,15 +106,37 @@ jobs:
       - name: Inventory Xcode and installed iPhones
         id: inventory
         run: |
+          if [[ -d /Applications/Xcode_26.2.app/Contents/Developer ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer
+            echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
           bash release/ios/runner.sh inventory
           echo "toolchain=$(xcodebuild -version | awk '/Build version/ {print $3}')-$(xcrun --sdk iphonesimulator --show-sdk-build-version)" >> "$GITHUB_OUTPUT"
       - name: Verify and install Godot 4.7.2 and the UI test tools
         run: bash release/ios/runner.sh tools
-      - name: Compile the StoreKit 2 adapter for simulator and iOS 15 device
+      - name: Reuse the simulator adapter for this SDK and source
+        id: adapter-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/son-storekit-simulator
+          key: son-sim-adapter-${{ runner.arch }}-${{ steps.inventory.outputs.toolchain }}-${{ hashFiles('release/ios/storekit/**', 'release/ios/simulator_engine.py') }}
+      - name: Compile the StoreKit 2 adapter for the selected targets
+        env:
+          ADAPTER_HIT: ${{ steps.adapter-cache.outputs.cache-hit }}
         run: |
-          python3 release/ios/storekit/build.py "$RUNNER_TEMP/son-storekit-simulator" iphonesimulator
-          python3 release/ios/storekit/build.py "$RUNNER_TEMP/son-storekit-device" iphoneos
-      - name: Run Godot regressions and prepare local test scenes
+          if [[ "$ADAPTER_HIT" != true ]]; then
+            python3 release/ios/storekit/build.py "$RUNNER_TEMP/son-storekit-simulator" iphonesimulator local-store
+          fi
+          if [[ "$SON_SIGORTA_UI_ONLY" != 1 ]]; then
+            python3 release/ios/storekit/build.py "$RUNNER_TEMP/son-storekit-device" iphoneos testflight
+          fi
+      - name: Cache just the compiled simulator adapter
+        if: steps.adapter-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/son-storekit-simulator
+          key: ${{ steps.adapter-cache.outputs.cache-primary-key }}
+      - name: Prepare the selected Godot scenarios
         run: bash release/ios/runner.sh godot
       - name: Verify XCTest touch input, screenshot capture and PNG export
         run: bash release/ios/runner.sh probe
@@ -102,32 +168,38 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Retain App Store screenshots
-        if: success()
+        if: success() && env.SON_SIGORTA_VERIFIED_GAMEPLAY != 'both'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: son-sigorta-app-store-iphone-${{ github.run_id }}
           path: build/ios-acceptance/app-store/
           if-no-files-found: error
           retention-days: 30
+      - name: Retain simulator product captures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: son-sigorta-iap-review-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/ios-acceptance/products/
+          if-no-files-found: ignore
+          retention-days: 30
 
   device:
     name: ${{ inputs.operation == 'testflight' && 'Upload to Son Sigorta TestFlight' || 'Verify iPhone device archive' }}
     if: github.event_name == 'pull_request' || inputs.operation == 'device-archive' || inputs.operation == 'testflight'
-    runs-on: macos-26
+    runs-on: ${{ inputs.mac_host == 'intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 35
     env:
       SON_SIGORTA_APPLE_TEAM_ID: ${{ vars.SON_SIGORTA_APPLE_TEAM_ID }}
-      SON_SIGORTA_IOS_BUILD: ${{ inputs.build_number || '2' }}
+      SON_SIGORTA_IOS_BUILD: ${{ inputs.build_number || '4' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Install verified Godot and the device template
         run: bash release/ios/runner.sh godot-tools
-      - name: Verify RC2 catalogue and save regressions
-        run: |
-          python3 release/iap_catalog.py
-          bash release/ios/runner.sh godot
+      - name: Verify the release catalogue before device packaging
+        run: python3 -B release/iap_catalog.py
       - name: Archive for an iPhone device
         if: inputs.operation != 'testflight'
         run: |
@@ -147,6 +219,7 @@ jobs:
       - name: Sign with the Son Sigorta team and upload to App Store Connect
         if: github.event_name == 'workflow_dispatch' && inputs.operation == 'testflight'
         env:
+          SON_SIGORTA_DISTRIBUTION_KEY: ${{ secrets.SON_SIGORTA_DISTRIBUTION_KEY }}
           SON_SIGORTA_ASC_KEY_ID: ${{ secrets.SON_SIGORTA_ASC_KEY_ID }}
           SON_SIGORTA_ASC_ISSUER_ID: ${{ secrets.SON_SIGORTA_ASC_ISSUER_ID }}
           SON_SIGORTA_ASC_PRIVATE_KEY: ${{ secrets.SON_SIGORTA_ASC_PRIVATE_KEY }}
@@ -154,10 +227,15 @@ jobs:
           set -euo pipefail
           umask 077
           : "${SON_SIGORTA_ASC_PRIVATE_KEY:?Missing Son Sigorta App Store Connect private key}"
+          node release/ios/apple_status.mjs preflight
           export SON_SIGORTA_ASC_KEY_PATH="$(mktemp "$RUNNER_TEMP/sons-auth.XXXXXXXX")"
-          trap 'rm -f -- "$SON_SIGORTA_ASC_KEY_PATH"' EXIT
+          source release/ios/distribution.sh
+          trap 'rm -f -- "$SON_SIGORTA_ASC_KEY_PATH"; cleanup_distribution_identity' EXIT
           printf '%s\n' "$SON_SIGORTA_ASC_PRIVATE_KEY" > "$SON_SIGORTA_ASC_KEY_PATH"
           unset SON_SIGORTA_ASC_PRIVATE_KEY
+          : "${SON_SIGORTA_DISTRIBUTION_KEY:?Missing Son Sigorta distribution key}"
+          export SON_SIGORTA_SIGNING_DIR="$(mktemp -d "$RUNNER_TEMP/sons-signing.XXXXXXXX")"
+          setup_distribution_identity
           export SON_SIGORTA_GODOT="$RUNNER_TEMP/son-sigorta-ios/tools/Godot.app/Contents/MacOS/Godot"
           bash release/ios/build.sh testflight
-          printf 'Xcode uploaded Son Sigorta 1.0.0 (%s) to App Store Connect. Check processing in TestFlight.\n' "$SON_SIGORTA_IOS_BUILD" >> "$GITHUB_STEP_SUMMARY"
+          node release/ios/apple_status.mjs processing

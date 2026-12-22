@@ -1,5 +1,53 @@
 # Son Sigorta RC2 satın alma doğrulaması
 
+## 22 Aralık 2026 · Mağaza ve iOS teslimi
+
+Çalışma dalı `release/rc2-storekit-testflight`, [PR #6](https://github.com/ilker-Akbal/Son_sigorta/pull/6). Temel [PR #5](https://github.com/ilker-Akbal/Son_sigorta/pull/5) içindeki `4c7aef9`. Ürün kodu `8f0ae81` üzerinde doğrulandı. Sürüm `1.0.0`. Kimlik `com.sonsigorta.game`.
+
+### Oyun ve kalıcılık
+
+| Ortam | Kontrol | Sonuç |
+| --- | --- | --- |
+| Godot 4.7.2 · Windows | Faz 1–5, temiz kampanya | İlk 100, üç devir, kalıcı planlar, dört final, Şebeke Ustası, mahalleye dönüş ve 550 + 550 gelir geçti. Satın alma gerekmedi. |
+| Godot · kayıtlar | V1 ve V2 aktif kayıtları ile üç eski Windows ve Android V3 kayıt çifti | V4’e geçiş ve kayıt bütünlüğü geçti. İşlem defteri ve tema seçimi yeniden açılışta korundu. |
+| Godot · test sağlayıcısı | `tests/iap.gd` | 99 kontrol, eski kayıtlar eklenince toplam 114, sıfır hata. 250, 750 ve 2000 birim, kayıtlı hedef, iptal, onay bekleme, çevrimdışı durum, kısıtlama, tekrar deneme, çift teslimat, iki ayrı yazma hatası, iade ve yeniden başlatma sınandı. |
+| Godot · yerleşim | `tests/shop_layout.gd` | İki ekran oranında TR ve büyük metinli EN için 101 kontrol. Yapay sağlayıcı, onaylı yerel test fiyatlarını yalnız ölçüm için kullandı. |
+| Xcode 26.2 · iOS 26.2 · iPhone 17 Pro simülatörü | [Yerel StoreKitTest](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50921334554/job/157193840051) | Beş ürün, TRY fiyat etiketleri, beş doğrulanmış işlem ve açık `finish` çağrısına kadar bekleme geçti. Geri yükleme yalnız iki temayı getirdi. Bakır temanın iadesi doğrulandı. |
+| Windows x64 | Release açılışı ve gömülü paket denetimi | İzole kayıt dizininde başlatma geçti. Satın alma ve geri yükleme sunulmadı. Kayıtlı temalar seçilebildi. |
+| Android | Play doğrulayıcısı ve Billing 9.1.0 | 11 Python testi, debug ve release AAB denetimleri geçti. Pixel 8 API 36 emülatöründe yerel test imzalı APK seti eski Çınar kaydını 100 kasa ile açtı. Menü ve duraklatmada ödeme yok. Yazılımsal SwiftShader sınırına takılan görüntü için aynı paket ana makinenin GPU’suyla doğrulandı. |
+| Android · gerçek Play | HTTPS doğrulama ortamı ve kapalı test | Erişim yok. `VERIFY_URL` boş ve `CHECKOUT_APPROVED` kapalı. Lisans hesabı, yetkili sunucu ve test dağıtımı gerekiyor. |
+
+### TestFlight 1.0.0 (4)
+
+[36c042b9cbc436e453197af78f76b2cbc827eba4](https://github.com/ilker-Akbal/Son_sigorta/commit/36c042b9cbc436e453197af78f76b2cbc827eba4) kaynaklı [TestFlight çalışması](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50929757090) başarılı. Xcode 26.6, iPhoneOS SDK 26.5, arm64 ve Godot 4.7.2 ile alındı. Paket kimliği `com.sonsigorta.game`, Apple uygulama numarası `6843757817`.
+
+| Aşama | Kanıt |
+| --- | --- |
+| Manuel dağıtım imzası | Son Sigorta için bir Apple Distribution sertifikası ve `Son Sigorta App Store RC2` profili oluşturuldu. Profil `ACTIVE`. Sertifika 22.12.2026 02.45, profil 22.12.2026 02.55 başlangıçlı. Her ikisinin bitişi 22.12.2027 02.45 (Türkiye saati). |
+| Arşiv ve IPA | StoreKit bağlantısı, uygulama kimliği, sürüm, ekip, imza, dağıtım profili, uygulama yetkileri ve Apple paket doğrulaması geçti. Sertifika ve profil geçici anahtar zinciri üzerinden kullanıldı. Mevcut sertifikalar iptal edilmedi. |
+| Apple’a aktarım | Yükleme hatasız, tek uyarı 90725. Apple Nisan 2027’den itibaren iOS 27 SDK isteyeceğini bildirdi. [İşleme sırasında](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50930585320) `PROCESSING`, sonunda `COMPLETE`, `VALID` ve `READY_FOR_BETA_TESTING`. |
+| İç test | [Yalnız hesap sahibine erişim](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50931195484) sağlandı. [Apple sorgusu](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50931357351) `IN_BETA_TESTING`, grup yalnızca 4 numaralı build’e bağlı. Hesap sahibi TestFlight’tan iPhone’a kurduğunu bildirdi. |
+| Sonraki derlemeler | Tek seferlik sertifika ve profil oluşturma kodu teslimden sonra kaldırıldı. [Mevcut profil ve sertifika](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50931879160) Apple’dan salt okunur olarak kontrol edildi. Uyuşmazlıkta işlem durur. Yeni bir IPA veya ikinci yükleme yapılmadı. |
+
+### Önceki yükleme denemeleri ve hesap kontrolü
+
+- [Hesap kontrolü](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50922799097) beş ürünün türünü, TR/EN ad ve açıklamalarını, Türkiye fiyatlarını ve kayıtlı inceleme görsellerini doğruladı. Uygulama ve her ürün için 175 bölge. Ürünler `READY_TO_SUBMIT`.
+- [Build 2 iPhoneOS arşivi](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50921332241) Xcode 26.6 ve iPhoneOS SDK 26.5 ile üretildi. arm64, minimum iOS 15, StoreKit bağlantısı ve gömülü oyun metinleri kontrol edildi. [Yükleme](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50923120555) Apple paket analizinde `Invalid Signature` ile reddedildi. [Yükleme kaydı](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50923850524) `AWAITING_UPLOAD` gösterdi. Numara tekrar kullanılmadı.
+
+- [Build 3 · 237a88f](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50925830477) için arşiv, IPA dışa aktarma, yerel imza, ekip ve dağıtım profili denetimi geçti. Apple analiz sırasında ana çalıştırılabilir dosyayı `90035 Invalid Signature` ile reddetti. [Apple durum sorgusu](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50927808475) hem 2 hem 3 numaralarını kaydetti. 3 numaralı yükleme `AWAITING_UPLOAD`, TestFlight build’i görünmüyor. Xcode’un Nisan 2027 için verdiği SDK 27 uyarısı ayrıca kaydedildi.
+- [Build 4 otomatik imza · cb8fba2](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50928159773) sırasında Xcode ekipte kayıtlı cihaz bulamadığı için `com.sonsigorta.game` adına iOS App Development profili oluşturamadı. Arşiv aşaması durdu ve Apple’a yükleme başlamadı. [İmza seçenekleri](release/ios/README.md)
+- Oyun, kayıt ve mağaza kaynakları `8f0ae81` sonrasında değişmedi. Sonraki çalışmalar imza, CI, hedefli ekran kabulü ve belgelerle sınırlı tutuldu. `f395d92` içindeki 101 kontrol yerel ekran ölçümüne ait.
+
+### Uygulama sayfası ve cihaz testi
+
+Apple’daki iOS sürüm sayfası `1.0 PREPARE_FOR_SUBMISSION` durumunda. Türkçe açıklama, anahtar sözcükler, destek ve gizlilik URL’leri, uygulama ekran görüntüleri, kategori, yaş derecesi, telif ve inceleme iletişimi eksik. İnceleme notları, tanıtım metni ve alt başlık boş. İngilizce uygulama yerelleştirmesi yok. [Metinler](release/ios/APP_STORE.md) kaynakta hazır. Uygun build ve ilk beş IAP, gönderimden önce sürüme bağlanmalı. App Review’a gönderim ve genel yayın yapılmadı.
+
+Fiziksel cihazda Apple Sandbox fiyat sorgusu, onay, iptal, bekleme, bağlantı kesintisi, yeniden açılış, iade ve ikinci cihazda tema geri yükleme ayrıca kaydedilmeli. Yerel StoreKitTest, oyun test sağlayıcısı ve App Store Connect ürün kayıtları bu sonuçların yerine geçmez.
+
+---
+
+## Önceki RC2 doğrulamasının tarihsel kaydı
+
 ## Oyun ve kayıt testleri
 
 Godot `4.7.2.stable.official.ed1daf0bf` ile `--headless --fixed-fps 60 --path . --script res://tests/iap.gd` satın alma durumlarını, kalıcılığı, platform arayüzünü ve mağaza düğmelerini sınar. Depodaki verilerle 85 kontrol geçti. Üç eski Windows/Android V3 kayıt çiftinin kopyaları `-- --v3-dir=<dizin>` ile eklendiğinde 100 kontrol geçti. Kaynak kayıtlar okunur, migrasyon geçici dizinde yürütülür.

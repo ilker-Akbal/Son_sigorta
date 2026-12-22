@@ -1,14 +1,19 @@
 # Son Sigorta 1.0.0 RC2 satın alma kontrol listesi
 
-RC2 kaynak sürümünde iOS build numarası 2, Android sürüm kodu 7, paket kimliği `com.sonsigorta.game`. Ücretli ödeme iki platformda da kapalıdır. Dört mahalle ve bütün finaller çevrimdışı oynanabilir. Mağaza ana menüden ve duraklatma menüsünden açılır. [Ürün matrisi](IAP_PRODUCT_CATALOG.md) · [Test sonuçları](IAP_TEST_REPORT.md)
+iOS sürümü `1.0.0`, TestFlight build `4`. Android sürüm kodu `7`. Paket kimliği `com.sonsigorta.game`. Dört mahalle ve bütün finaller çevrimdışı oynanabilir. TestFlight derlemesi StoreKit ürünlerini sorgular. Windows ve Android’de yalnız kayıtlı temalar seçilebilir. [Ürün matrisi](IAP_PRODUCT_CATALOG.md) · [Test sonuçları](IAP_TEST_REPORT.md)
 
-## Mağaza hesaplarında bekleyen işler
+## App Store Connect
 
-- [ ] Hesap sahibi beş ürünün her biri için Türkiye ve diğer bölgelerdeki fiyatı, satış bölgelerini ve vergi kategorisini onaylar. Katalogdaki her satır ayrı karardır.
-- [ ] App Store Connect uygulama `6843757817` ve Play Console uygulama `com.sonsigorta.game` için matristeki kimlik ve türleri birebir girer. Üç kasa paketini tüketilebilir, iki temayı kalıcı tanımlar. Play’de tek adetlik, tek temel satın alma seçeneği kullanır.
-- [ ] TR ve EN mağaza metinlerini ve her ürünün IAP inceleme görselini tamamlar. GitHub kabul görüntüleri oyun testi kanıtıdır. IAP inceleme görselleri bekliyor. [Apple ürün oluşturma](https://developer.apple.com/help/app-store-connect/manage-in-app-purchases/create-consumable-or-non-consumable-in-app-purchases)
-- [ ] Apple Sandbox/TestFlight ve Google Play kapalı test kanalında platformdan gelen fiyatları, onay, iptal, bekleme, kesinti, tekrar açma, iade ve ikinci cihazda tema geri yüklemeyi doğrular. Google lisans testini gerçek dağıtım imzalı test paketiyle yapar.
-- [ ] Mağaza sözleşmeleri, gizlilik beyanları, destek/iade yöntemi ve numaraların yüklemeye uygunluğu hesap sahibi tarafından doğrulanır. Sonrasında ödeme açma ve mağaza incelemesine gönderme için ayrı yayın kararı gerekir.
+- [x] 22 Aralık 2026 tarihinde uygulama `6843757817` ile beş ürünün her birinde 175 ülke ve bölge doğrulandı. Üç tüketilebilir paketin Türkiye baz fiyatları sırasıyla 29,99 TL, 79,99 TL ve 199,99 TL. İki kalıcı temanın her biri 49,99 TL.
+- [x] Beş ürünün kimliği, türü, Türkçe ve İngilizce metinleri katalogla eşleşiyor. Her ürünün Apple inceleme görseli `COMPLETE`. Ürünler `READY_TO_SUBMIT` durumunda. [Apple hesap kontrolü](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50922799097)
+- [x] [İmzalama, doğrulama ve yükleme](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50929757090) tamamlandı. [Apple işleme ve iç test](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50931357351) durumu `VALID` ve `IN_BETA_TESTING`. 4 numarası kullanıldı.
+- [ ] Fiziksel iPhone’da TestFlight ile beş fiyatı ve Sandbox işlemlerini doğrula. İptal, bekleme, ağ kesintisi, yeniden başlatma, iade ve ikinci cihazda iki temanın geri yüklenmesini ayrıca kaydet. [Apple test ortamları](https://developer.apple.com/documentation/storekit/testing-at-all-stages-of-development-with-xcode-and-the-sandbox)
+- [ ] Sürüm sayfasındaki eksik alanları tamamla. [TR ve EN açıklamalar ve inceleme notları](release/ios/APP_STORE.md). Görsellerin uygunluğunu denetle ve ürünleri ilk iOS sürümüyle ilişkilendir. Fiyatlandırma, vergi, sözleşme, destek, App Privacy ve derecelendirme kararlarını hesap sahibiyle kesinleştir. App Review ve genel yayın ayrıca yetkilendirilir.
+
+## Google Play Console
+
+- [ ] Beş kimliği ve ürün türünü kontrol et. Her ürün için tek bir temel satın alma seçeneği, TR/EN metinleri, satış bölgeleri, fiyatlar ve vergi kategorisini Play Console’da doğrula.
+- [ ] Aşağıdaki sunucu adımlarını tamamlayıp lisans test hesabıyla imzalı kapalı kanal dağıtımında fiyat, onay, iptal, bekleme, kesinti, teslimat, tekrar açma ve iade akışını doğrula.
 
 ## Teslimat ve kayıt
 
@@ -24,7 +29,7 @@ Aynı mağaza hesabıyla başka bir cihazda kalıcı temalar geri yüklenebilir.
 
 Kaynakla birlikte sürümlenen Swift StoreKit 2 köprüsü, Godot’un `ed1daf0bf001b61586d9930840f2f1394092c079` revizyonunun başlıkları ve derleyici seçenekleriyle üretilir. Resmî `godot-storekit2` v0.2 satın alma sonucunda oyunun kalıcı yazımını beklemeden `finish()` çağırdığı için burada projenin kendi köprüsü kullanılır. [Köprü kaynağı](release/ios/storekit/StoreBridge.swift) · [Referans eklenti](https://github.com/godot-sdk-integrations/godot-storekit2/blob/v0.2/godot-storekit2/GodotStoreKit2Swift.swift)
 
-Köprü `Transaction.updates` ve `unfinished` dinler. Yalnız doğrulanmış imza, oyun kimliği, ürün türü ve tek adet eşleşmesini teslim eder. İade için son imzalı işlem, açık geri yüklemede `AppStore.sync()` ve `currentEntitlements` okunur. Mağaza fiyatı `Product.displayPrice` alanından gelir. Oyunun Release simülatör ve cihaz derlemelerinde ödeme kilidi sabittir. Yerel StoreKit testi ayrı XCTest hedefinde ve yalıtılmış simülatörde çalışır. [StoreKit Transaction](https://developer.apple.com/documentation/storekit/transaction) · [iPhone kabul komutları](release/ios/README.md)
+Köprü `Transaction.updates` ve `unfinished` dinler. Yalnız doğrulanmış imza, oyun kimliği, ürün türü ve tek adet eşleşmesini teslim eder. İade için son imzalı işlem, açık geri yüklemede `AppStore.sync()` ve `currentEntitlements` okunur. Mağaza fiyatı `Product.displayPrice` alanından gelir. Cihaz için `testflight` ve aynı kodu derleyen imzasız `device-archive` modları `SON_SIGORTA_TESTFLIGHT` kullanır. Kullanıcı izni, ürün türü, pozitif fiyat ve ödeme öncesinde tekrar alınan güncel teklif kontrol edilir. Elle alınan standart simülatör çıktısında ödeme yapılmaz. Xcode’daki yerel StoreKit testi ve oyun kabulü yalıtılmış simülatörde `SON_SIGORTA_STOREKIT_TEST` ile çalışır. Yerel fiyat dosyası cihaz paketine girmez. [StoreKit Transaction](https://developer.apple.com/documentation/storekit/transaction) · [iPhone kabul komutları](release/ios/README.md)
 
 ## Android
 

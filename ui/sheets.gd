@@ -13,6 +13,7 @@ const IAPShop = preload("res://sim/iap_shop.gd")
 var words: Words
 var game: GridGame
 var shop: IAPShop
+var product_id := ""
 var kind := ""
 var purchase: Dictionary = {}
 var routing_draft: Dictionary = {}
@@ -138,6 +139,8 @@ func _restore_position(scroll: int, old_focus: StringName) -> void:
 			break
 		if old_focus == &"" and kind in ["purchase", "transfer", "new_confirm"] and button.name == &"Action_cancel":
 			target = button
+		if old_focus == &"" and kind == "shop" and button.name == &"Action_shop_back":
+			target = button
 	target.grab_focus()
 	rail.set_deferred("scroll_vertical", scroll)
 
@@ -192,7 +195,8 @@ func _pause_sheet() -> void:
 	page.add_child(_button("campaign", "campaign"))
 	page.add_child(_button("settings", "show_settings"))
 	page.add_child(_button("save_menu", "menu"))
-	page.add_child(_button("shop", "shop"))
+	if shop.visible_to_player():
+		page.add_child(_button("shop" if shop.provider.supported else "shop_themes", "shop"))
 
 
 func _settings_sheet() -> void:
@@ -224,7 +228,8 @@ func _settings_sheet() -> void:
 func _privacy_sheet() -> void:
 	_heading(words.text("privacy"))
 	_paragraph(words.text("privacy_storage"))
-	_paragraph(words.text("privacy_shop"))
+	if shop.provider.supported:
+		_paragraph(words.text("privacy_shop"))
 	_paragraph(words.text("privacy_delete"))
 	if not privacy_url().is_empty():
 		page.add_child(_button("privacy_link", "open_privacy_link"))
@@ -237,49 +242,108 @@ func privacy_url() -> String:
 
 
 func _shop_sheet() -> void:
-	_heading(words.text("shop"))
-	_paragraph(words.text("shop_intro"))
-	if shop.native_ready:
-		_paragraph("App Store" if shop.provider.market == "ios" else "Google Play")
-	_paragraph(words.text("shop_" + shop.status), Paint.GOLD)
-	var state := game.state
-	if state.profile.completed.is_empty():
-		_paragraph(words.text("shop_unlock"))
-	else:
-		_paragraph(words.text("shop_district"))
-		for id in game.catalog.data.campaign:
-			if id == state.ward.get("id") or state.saved_wards.has(id):
-				var name_key: String = game.catalog.district(id).name
-				var choice := _button(name_key, "shop_district", id)
-				choice.text = ("✓ " if shop.district == id else "") + words.text(name_key)
-				page.add_child(choice)
+	var supported := shop.provider.supported
+	if not product_id.is_empty():
+		_product_sheet()
+		return
+	_heading(words.text("shop" if supported else "shop_themes"))
+	if supported:
+		_paragraph(words.text("shop_intro"))
+		if shop.native_ready:
+			_paragraph("App Store" if shop.provider.market == "ios" else "Google Play")
+		_shop_status()
+		if game.state.profile.completed.is_empty():
+			_paragraph(words.text("shop_unlock"))
 	for sku: String in IAPShop.Ledger.products:
 		var product: Dictionary = IAPShop.Ledger.products[sku]
-		var copy: Array = product[words.language]
-		var title := Paint.label(19, Paint.LIGHT, true, true)
-		title.text = copy[0]
-		page.add_child(title)
-		_paragraph(copy[1])
-		for intent: Dictionary in state.shop.intents.values():
-			if intent.sku == sku and intent.get("pending", false):
-				var destination := "" if intent.ward == "" else " · " + words.text(game.catalog.district(intent.ward).name)
-				_paragraph(words.text("shop_pending_item") + destination, Paint.GOLD)
-				break
-		var owned := product.has("theme") and IAPShop.Ledger.owns(state.shop, sku)
-		var key := "shop_buy"
-		if owned:
-			key = "shop_selected" if state.shop.selected == sku else "shop_use"
-		var button := _button(key, "shop_theme" if owned else "shop_buy", sku, "accent")
+		var owned := product.has("theme") and IAPShop.Ledger.owns(game.state.shop, sku)
+		if not supported and not owned:
+			continue
+		var button := _button("shop", "shop_details", sku)
 		button.name = "Product_" + sku.get_slice(".", 3)
-		button.disabled = state.shop.selected == sku if owned else not shop.can_buy(sku)
-		if not owned:
-			button.text += " · " + str(shop.prices.get(sku, words.text("shop_price")))
+		button.text = product[words.language][0]
+		if game.state.shop.selected == sku:
+			button.text += " · " + words.text("shop_selected")
+		elif not owned and shop.prices.has(sku):
+			button.text += " · " + shop.prices[sku]
 		page.add_child(button)
-	if state.shop.selected != "":
+	if game.state.shop.selected != "":
 		page.add_child(_button("shop_default", "shop_theme"))
-	page.add_child(_button("shop_retry", "shop_retry"))
-	footer.add_child(_button("shop_restore", "shop_restore"))
+	if supported:
+		var restore := _button("shop_restore", "shop_restore")
+		restore.disabled = shop.status in ["loading", "restoring", "waiting"]
+		footer.add_child(restore)
 	footer.add_child(_button("close", "close_shop"))
+
+
+func _shop_status() -> void:
+	var status := shop.status
+	if not product_id.is_empty() and status == "available":
+		if shop.prices.has(product_id):
+			return
+		status = "unavailable"
+	_paragraph(words.text("shop_" + status), Paint.GOLD)
+	if status in ["offline", "failed", "unavailable", "save_failed"]:
+		page.add_child(_button("shop_retry", "shop_retry"))
+
+
+func _product_sheet() -> void:
+	var product: Dictionary = IAPShop.Ledger.products[product_id]
+	var copy: Array = product[words.language]
+	var state := game.state
+	var owned := product.has("theme") and IAPShop.Ledger.owns(state.shop, product_id)
+	_heading(copy[0])
+	_paragraph(copy[1], Paint.LIGHT)
+	if product.has("theme"):
+		var preview := preload("res://ui/neighborhood_map.gd").new()
+		preview.illustration = true
+		preview.grid_theme = product.theme
+		preview.animate = false
+		preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		preview.custom_minimum_size.y = 224
+		page.add_child(preview)
+		_paragraph(words.text("shop_cosmetic"))
+	else:
+		_credit_destination(int(product.credits))
+		_paragraph(words.text("shop_credit_detail"))
+	for intent: Dictionary in state.shop.intents.values():
+		if intent.sku == product_id and intent.get("pending", false):
+			var destination := "" if intent.ward == "" else " · " + words.text(game.catalog.district(intent.ward).name)
+			_paragraph(words.text("shop_pending_item") + destination, Paint.GOLD)
+			break
+	if shop.provider.supported and (not owned or shop.status in ["delivered", "restored"]):
+		_shop_status()
+	if owned:
+		var selected: bool = state.shop.selected == product_id
+		var use := _button("shop_selected" if selected else "shop_use", "shop_theme", product_id, "accent")
+		use.disabled = selected
+		footer.add_child(use)
+	elif shop.provider.supported and shop.prices.has(product_id):
+		var buy := _button("shop_buy", "shop_buy", product_id, "accent")
+		buy.text += " · " + shop.prices[product_id]
+		buy.disabled = not shop.can_buy(product_id)
+		footer.add_child(buy)
+	footer.add_child(_button("shop_back", "shop_details"))
+
+
+func _credit_destination(amount: int) -> void:
+	var state := game.state
+	if state.profile.completed.is_empty():
+		_paragraph(words.text("shop_unlock"), Paint.GOLD)
+		return
+	_paragraph(words.text("shop_district"))
+	for id in game.catalog.data.campaign:
+		if id != state.ward.get("id") and not state.saved_wards.has(id):
+			continue
+		var name_key: String = game.catalog.district(id).name
+		var choice := _button(name_key, "shop_district", id, "light" if shop.district == id else "quiet")
+		choice.text = ("✓ " if shop.district == id else "") + words.text(name_key)
+		choice.disabled = shop.status == "waiting"
+		page.add_child(choice)
+	var ward: Dictionary = state.ward if shop.district == state.ward.get("id") else state.saved_wards.get(shop.district, {})
+	if not ward.is_empty():
+		_paragraph(words.text("shop_balance", {"district": words.text(game.catalog.district(shop.district).name),
+			"cash": ward.cash, "after": ward.cash + amount}), Paint.LEAF)
 
 
 func _workshop_sheet() -> void:

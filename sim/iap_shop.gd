@@ -11,13 +11,17 @@ const Play = preload("res://sim/store_android.gd")
 var session: Session
 var provider: Provider
 var prices := {}
-var status := "blocked"
+var status := "unavailable"
 var native_ready := false
 var district := ""
 var _launching := ""
+var _request_timeout := Timer.new()
 
 
 func _ready() -> void:
+	_request_timeout.one_shot = true
+	_request_timeout.timeout.connect(_timeout)
+	add_child(_request_timeout)
 	provider = _make_provider()
 	provider.installation = session.game.state.shop.installation
 	add_child(provider)
@@ -37,13 +41,43 @@ func _make_provider() -> Provider:
 
 func open() -> void:
 	district = session.game.state.ward.get("id", "")
+	refresh()
+
+
+func visible_to_player() -> bool:
+	if provider.supported:
+		return true
+	for sku in Ledger.products:
+		if Ledger.products[sku].has("theme") and Ledger.owns(session.game.state.shop, sku):
+			return true
+	return false
+
+
+func refresh() -> void:
+	if not provider.supported:
+		status = "unavailable"
+		changed.emit()
+		return
+	if not _launching.is_empty() or status == "restoring":
+		return
+	prices.clear()
 	status = "loading"
+	_request_timeout.start(20.0)
 	provider.refresh()
 	changed.emit()
 
 
+func _timeout() -> void:
+	if status in ["loading", "restoring"]:
+		prices.clear()
+		status = "offline"
+		changed.emit()
+
+
 func can_buy(sku: String) -> bool:
-	if not _launching.is_empty() or not provider.checkout or not prices.has(sku) or not Ledger.products.has(sku):
+	if not provider.supported or not provider.checkout or not _launching.is_empty():
+		return false
+	if status in ["loading", "restoring", "restricted", "save_failed"] or not prices.has(sku) or not Ledger.products.has(sku):
 		return false
 	var state := session.game.state
 	if Ledger.products[sku].has("theme"):
@@ -69,7 +103,10 @@ func buy(sku: String) -> void:
 
 
 func restore() -> void:
-	status = "loading"
+	if not provider.supported or status in ["loading", "restoring"] or not _launching.is_empty():
+		return
+	status = "restoring"
+	_request_timeout.start(45.0)
 	changed.emit()
 	provider.restore()
 
@@ -78,31 +115,35 @@ func _on_store_event(event: Dictionary) -> void:
 	match event.get("event"):
 		"ready":
 			native_ready = true
-			status = "available" if provider.checkout else "blocked"
 		"catalog":
+			if status == "restoring":
+				return
+			_request_timeout.stop()
 			prices.clear()
 			for sku in event.prices:
 				if Ledger.products.has(sku) and event.prices[sku] is String and not event.prices[sku].strip_edges().is_empty():
 					prices[sku] = event.prices[sku]
-			status = "available" if provider.checkout and not prices.is_empty() else "blocked"
+			status = "available" if provider.checkout and not prices.is_empty() else "unavailable"
 		"status":
 			status = event.state
-			if status == "offline":
+			_request_timeout.stop()
+			if status in ["offline", "unavailable", "restricted", "failed"]:
 				prices.clear()
 			var id: String = event.get("intent", "")
+			if id == _launching or status in ["pending", "offline"]:
+				_launching = ""
 			if not id.is_empty() and session.game.state.shop.intents.has(id):
 				var state := session.game.state.duplicate(true)
 				if status == "pending":
 					state.shop.intents[id].pending = true
-				elif status in ["cancelled", "blocked"]:
+				elif status in ["cancelled", "unavailable", "restricted"]:
 					state.shop.intents.erase(id)
 				if state != session.game.state and not _write(state):
 					return
-			if id == _launching or status in ["pending", "offline"]:
-				_launching = ""
 		"verified":
 			_receive()
 		"ownership":
+			_request_timeout.stop()
 			_reconcile(event.ids)
 	changed.emit()
 
@@ -152,7 +193,10 @@ func _receive() -> void:
 		provider.finish(id, sku, cash)
 	if intent_id == _launching:
 		_launching = ""
-	status = "revoked" if revoked else "delivered"
+	if revoked:
+		status = "revoked"
+	elif not event.get("restored", false) and (previous.is_empty() or status == "save_failed"):
+		status = "delivered"
 
 
 func _reconcile(ids: Array) -> void:

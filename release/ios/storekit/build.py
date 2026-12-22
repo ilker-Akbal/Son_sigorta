@@ -16,9 +16,16 @@ def run(*args, cwd=None):
     return subprocess.check_output(args, cwd=cwd, text=True).strip()
 
 
-def build(destination, sdk):
+def build(destination, sdk, configuration):
     here = Path(__file__).resolve().parent
     simulator = sdk == "iphonesimulator"
+    flags = []
+    if configuration == "testflight" and sdk == "iphoneos":
+        flags = ["-D", "SON_SIGORTA_TESTFLIGHT"]
+    elif configuration == "local-store" and simulator:
+        flags = ["-D", "SON_SIGORTA_STOREKIT_TEST"]
+    elif configuration != "default":
+        raise ValueError("StoreKit configuration does not match the selected SDK")
     arch = platform.machine() if simulator else "arm64"
     target = f"{arch}-apple-ios15.0" + ("-simulator" if simulator else "")
     destination.mkdir(parents=True, exist_ok=True)
@@ -47,7 +54,7 @@ def build(destination, sdk):
         subprocess.run([*scons, str(obj)], cwd=engine, check=True)
         swift = work / "storekit.o"
         subprocess.run(["xcrun", "--sdk", sdk, "swiftc", "-sdk", run("xcrun", "--sdk", sdk, "--show-sdk-path"),
-                        "-target", target, "-swift-version", "5", "-O", "-parse-as-library",
+                        "-target", target, "-swift-version", "5", *flags, "-O", "-parse-as-library",
                         "-emit-object", here / "StoreBridge.swift", "-o", swift], check=True)
         subprocess.run(["xcrun", "libtool", "-static", "-o", destination / "libSonStoreKit.a",
                         engine / obj, swift], check=True)
@@ -55,4 +62,4 @@ def build(destination, sdk):
 
 
 if __name__ == "__main__":
-    build(Path(sys.argv[1]), sys.argv[2])
+    build(Path(sys.argv[1]), sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "default")

@@ -20,7 +20,8 @@ var _reconnect: Timer
 func start(kinds: Dictionary) -> void:
 	market = "android"
 	_kinds = kinds
-	if not Engine.has_singleton("GodotGooglePlayBilling"):
+	supported = CHECKOUT_APPROVED and VERIFY_URL.begins_with("https://") and Engine.has_singleton("GodotGooglePlayBilling")
+	if not supported:
 		return
 	_client = Client.new()
 	add_child(_client)
@@ -80,17 +81,25 @@ func _products(response: Dictionary) -> void:
 	for item: Dictionary in response.get("product_details", []):
 		if not _kinds.has(item.product_id) or item.product_type != "inapp":
 			continue
-		for offer: Dictionary in (item.one_time_purchase_offer_details_list if item.one_time_purchase_offer_details_list != null else []):
-			if offer.offer_id == null and offer.rental_details == null and offer.formatted_price is String and not offer.formatted_price.is_empty():
-				_offers[item.product_id] = str(offer.purchase_option_id) if offer.purchase_option_id != null else ""
-				prices[item.product_id] = offer.formatted_price
-				break
+		var options: Variant = item.get("one_time_purchase_offer_details_list")
+		if not options is Array:
+			continue
+		for offer: Dictionary in options:
+			if offer.get("offer_id") != null or offer.get("rental_details") != null:
+				continue
+			var label: Variant = offer.get("formatted_price")
+			if int(offer.get("price_amount_micros", 0)) <= 0 or not label is String or label.strip_edges().is_empty():
+				continue
+			var option: Variant = offer.get("purchase_option_id")
+			_offers[item.product_id] = str(option) if option != null else ""
+			prices[item.product_id] = label
+			break
 	store_event.emit({"event": "catalog", "prices": prices})
 
 
 func buy(sku: String, intent: String) -> void:
 	if not checkout or not _offers.has(sku) or not _client.is_ready():
-		store_event.emit({"event": "status", "state": "blocked", "intent": intent})
+		store_event.emit({"event": "status", "state": "unavailable", "intent": intent})
 		return
 	_launch = intent
 	_client.set_obfuscated_account_id(installation.sha256_text())
@@ -138,11 +147,11 @@ func _purchases(response: Dictionary, query: bool) -> void:
 		if VERIFY_URL.begins_with("https://"):
 			_verify(token, sku)
 		else:
-			store_event.emit({"event": "status", "state": "blocked"})
+				store_event.emit({"event": "status", "state": "unavailable"})
 	if query and VERIFY_URL.begins_with("https://"):
 		store_event.emit({"event": "ownership", "ids": active})
 	elif query and not checkout:
-		store_event.emit({"event": "status", "state": "blocked"})
+		store_event.emit({"event": "status", "state": "unavailable"})
 	if not query:
 		_launch = ""
 

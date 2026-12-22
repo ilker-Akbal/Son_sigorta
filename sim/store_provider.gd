@@ -1,10 +1,11 @@
 extends Node
-## Desktop exports can inspect the catalogue. The simulated provider lives under tests/.
+## Platforms without an active store can still use saved themes.
 
 signal store_event(message: Dictionary)
 
 var market := "desktop"
 var checkout := false
+var supported := false
 var installation := ""
 var _verified_receipt := {}
 
@@ -20,11 +21,11 @@ func start(_kinds: Dictionary) -> void:
 
 
 func refresh() -> void:
-	store_event.emit({"event": "status", "state": "blocked"})
+	store_event.emit({"event": "status", "state": "unavailable"})
 
 
 func buy(_sku: String, intent: String) -> void:
-	store_event.emit({"event": "status", "state": "blocked", "intent": intent})
+	store_event.emit({"event": "status", "state": "unavailable", "intent": intent})
 
 
 func restore() -> void:
