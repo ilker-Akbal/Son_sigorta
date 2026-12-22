@@ -10,7 +10,6 @@ setup_distribution_identity() {
     p12_pass="$(openssl rand -hex 32)"
     printf '%s\n' "$SON_SIGORTA_DISTRIBUTION_KEY" > "$dir/distribution.pem"
     unset SON_SIGORTA_DISTRIBUTION_KEY
-    openssl req -new -sha256 -key "$dir/distribution.pem" -subj "/CN=Son Sigorta Distribution" -out "$dir/distribution.csr"
     node release/ios/apple_status.mjs distribution
     openssl x509 -inform DER -in "$dir/distribution.cer" -out "$dir/distribution.crt"
     P12PASS="$p12_pass" /usr/bin/openssl pkcs12 -export -inkey "$dir/distribution.pem" -in "$dir/distribution.crt" \

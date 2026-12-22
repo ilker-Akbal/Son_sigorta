@@ -36,8 +36,7 @@ case "$mode" in
         : "${SON_SIGORTA_ASC_ISSUER_ID:?Missing App Store Connect Issuer ID}"
         : "${SON_SIGORTA_ASC_KEY_PATH:?Missing path to the App Store Connect private key}"
         [[ -s "$SON_SIGORTA_ASC_KEY_PATH" ]] || { printf 'App Store Connect key file is missing.\n' >&2; exit 2; }
-        apple_auth=(-allowProvisioningUpdates -authenticationKeyPath "$SON_SIGORTA_ASC_KEY_PATH"
-            -authenticationKeyID "$SON_SIGORTA_ASC_KEY_ID" -authenticationKeyIssuerID "$SON_SIGORTA_ASC_ISSUER_ID")
+        : "${SON_SIGORTA_PROFILE_UUID:?Expected the existing Son Sigorta App Store profile}"
         ;;
 esac
 
@@ -59,11 +58,7 @@ for line in sys.stdin:
 run_xcodebuild() {
     if [[ "$mode" == testflight ]]; then
         # Xcode echoes its invocation. Keep API identifiers and key paths out of logs.
-        if [[ -n "${SON_SIGORTA_PROFILE_UUID:-}" ]]; then
-            xcodebuild "$@" 2>&1 | redact_apple
-        else
-            xcodebuild "$@" "${apple_auth[@]}" 2>&1 | redact_apple
-        fi
+        xcodebuild "$@" 2>&1 | redact_apple
     else
         xcodebuild "$@"
     fi
@@ -152,13 +147,8 @@ else
         device-archive) archive_settings+=(CODE_SIGNING_ALLOWED=NO) ;;
         testflight)
             # Carry the app's provisioned identity and entitlements into export.
-            if [[ -n "${SON_SIGORTA_PROFILE_UUID:-}" ]]; then
-                archive_settings+=(CODE_SIGN_STYLE=Manual CODE_SIGNING_ALLOWED=YES
-                    "CODE_SIGN_IDENTITY=Apple Distribution" "PROVISIONING_PROFILE_SPECIFIER=$SON_SIGORTA_PROFILE_UUID")
-            else
-                archive_settings+=(CODE_SIGN_STYLE=Automatic CODE_SIGNING_ALLOWED=YES
-                    "CODE_SIGN_IDENTITY=Apple Development" PROVISIONING_PROFILE_SPECIFIER=)
-            fi
+            archive_settings+=(CODE_SIGN_STYLE=Manual CODE_SIGNING_ALLOWED=YES
+                "CODE_SIGN_IDENTITY=Apple Distribution" "PROVISIONING_PROFILE_SPECIFIER=$SON_SIGORTA_PROFILE_UUID")
             ;;
     esac
     run_xcodebuild -project "$project" -scheme SonSigorta -configuration Release \
@@ -218,14 +208,12 @@ case "$mode" in
         codesign -dv --verbose=4 "$app" 2>&1 | grep -Fxq "TeamIdentifier=$team"
         printf '%s\n' 'Verified provisioned Son Sigorta archive signature.'
         options="$stage/TestFlight.plist"
-        python3 - "$options" "$team" "${SON_SIGORTA_PROFILE_UUID:-}" <<'PYOPTIONS'
+        python3 - "$options" "$team" "$SON_SIGORTA_PROFILE_UUID" <<'PYOPTIONS'
 import plistlib
 import sys
-options = dict(method="app-store-connect", destination="export", signingStyle="automatic",
-               teamID=sys.argv[2], manageAppVersionAndBuildNumber=False)
-if sys.argv[3]:
-    options.update(signingStyle="manual", signingCertificate="Apple Distribution",
-                   provisioningProfiles={"com.sonsigorta.game": sys.argv[3]})
+options = dict(method="app-store-connect", destination="export", signingStyle="manual",
+               teamID=sys.argv[2], manageAppVersionAndBuildNumber=False,
+               signingCertificate="Apple Distribution", provisioningProfiles={"com.sonsigorta.game": sys.argv[3]})
 with open(sys.argv[1], "wb") as stream:
     plistlib.dump(options, stream)
 PYOPTIONS

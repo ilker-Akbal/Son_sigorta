@@ -1,4 +1,4 @@
-// Writes are limited to explicitly authorized owner access and distribution setup. Do not log Apple bodies or personal data.
+// Writes are limited to explicitly authorized owner access. Do not log Apple bodies or personal data.
 import { createPrivateKey, sign, X509Certificate } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
@@ -280,83 +280,50 @@ async function builds() {
 }
 
 
-// Operates only on the matching signing key and the Son Sigorta bundle. Never
-// replace a team certificate or delete an existing provisioning profile.
+// The first release issued one identity. All subsequent runs are read-only
+// with respect to certificates and profiles, scoped to this app's profile.
 async function distribution() {
-    if (env.GITHUB_REPOSITORY !== "ilker-Akbal/Son_sigorta" || env.GITHUB_EVENT_NAME !== "workflow_dispatch" ||
-        env.GITHUB_ACTOR !== "ilker-Akbal" || env.GITHUB_TRIGGERING_ACTOR !== env.GITHUB_ACTOR ||
-        !env.SON_SIGORTA_SIGNING_DIR) fail("Distribution signing requires the repository owner.");
-    const dir = env.SON_SIGORTA_SIGNING_DIR;
-    const path = name => dir + "/" + name;
-    const issue = env.SON_SIGORTA_CREATE_DISTRIBUTION === "true";
-    const key = createPrivateKey(readFileSync(path("distribution.pem")));
-    const match = c => {
-        const body = c.attributes.certificateContent;
-        if (!body || c.attributes.certificateType !== "DISTRIBUTION") return false;
-        const cert = new X509Certificate(Buffer.from(body, "base64"));
-        return cert.checkPrivateKey(key) && cert.subject.split("\n").includes("OU=" + env.SON_SIGORTA_APPLE_TEAM_ID);
-    };
-    async function create(type, attributes, relationships) {
-        if (!issue) fail("No matching " + type + ". Explicit certificate or profile setup required.");
-        const response = await fetch(origin + "/v1/" + type, {
-            method: "POST", headers: { Authorization: authorization, "Content-Type": "application/json" },
-            body: JSON.stringify({ data: { type, attributes, relationships } }), redirect: "error",
-            signal: AbortSignal.timeout(30000)
-        }).catch(() => null);
-        const info = await response?.json().catch(() => null);
-        if (response?.ok && info?.data) return info.data;
-        const code = String(info?.errors?.[0]?.code || "").replace(/[^A-Z0-9_.-]/g, "");
-        const limit = /maximum|limit|already has|already have/i.test(info?.errors?.[0]?.detail || "");
-        fail("Cannot create " + type + " " + (response?.status || "network failure") + " " + code +
-             (limit ? " (team limit or existing resource)" : ""));
-    }
-    const bundleIDs = await list("/v1/bundleIds", { "filter[identifier]": bundle });
-    const id = bundleIDs.find(b => b.attributes.identifier === bundle && b.attributes.seedId === env.SON_SIGORTA_APPLE_TEAM_ID);
-    if (!id) fail("Missing Son Sigorta bundle registration for this team.");
-    const certificates = await list("/v1/certificates", {
-        "filter[certificateType]": "DISTRIBUTION",
-        "fields[certificates]": "certificateType,certificateContent,expirationDate"
-    });
-    for (let i = 0; i < certificates.length; i++) {
-        if (!certificates[i].attributes.certificateContent) {
-            certificates[i] = (await get("/v1/certificates/" + certificates[i].id)).data;
-            if (!certificates[i]?.attributes.certificateContent) fail("Cannot check for a matching distribution identity.");
-        }
-    }
-    let cert = certificates.find(match);
-    if (!cert) {
-        cert = await create("certificates", {
-            certificateType: "DISTRIBUTION", csrContent: readFileSync(path("distribution.csr"), "utf8")
-        });
-        if (!cert.attributes.certificateContent) cert = (await get("/v1/certificates/" + cert.id)).data;
-        if (!match(cert)) fail("Issued certificate does not match this application's signing key and team.");
-    }
-    const identity = new X509Certificate(Buffer.from(cert.attributes.certificateContent, "base64"));
-    if (Date.parse(identity.validTo) <= Date.now()) fail("Distribution identity has expired.");
-    const cn = identity.subject.match(/^CN=(.*)$/m)?.[1]?.normalize("NFC") || "";
-    const holderName = cn.replace(/^Apple Distribution: /, "").replace(/ \(4WNJT722WH\)$/, "");
-    const ownerMatch = holderName.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/ı/g, "i") === "ilker akbal";
-    console.log("Apple Distribution identity verified", "account name match", ownerMatch,
-                "name has team suffix", cn.endsWith("(4WNJT722WH)"), "from", identity.validFrom, "to", identity.validTo);
+    const team = env.SON_SIGORTA_APPLE_TEAM_ID;
     const name = "Son Sigorta App Store RC2";
+    const bundleIDs = await list("/v1/bundleIds", { "filter[identifier]": bundle });
+    const id = bundleIDs.find(b => b.attributes.identifier === bundle && b.attributes.seedId === team);
+    if (!id) fail("Missing Son Sigorta bundle registration for this team.");
     const profiles = await list("/v1/bundleIds/" + id.id + "/profiles", {
         "fields[profiles]": "name,profileType,profileState"
     });
-    const prev = profiles.find(p => p.attributes.name === name);
-    const profile = prev ? (await get("/v1/profiles/" + prev.id)).data : await create("profiles", {
-        name, profileType: "IOS_APP_STORE"
-    }, {
-        bundleId: { data: { type: "bundleIds", id: id.id } },
-        certificates: { data: [{ type: "certificates", id: cert.id }] }
+    const matching = profiles.filter(p => p.attributes.name === name && p.attributes.profileType === "IOS_APP_STORE");
+    if (matching.length !== 1) fail("Expected one existing Son Sigorta App Store RC2 profile.");
+    const profilePath = "/v1/profiles/" + matching[0].id;
+    const profile = (await get(profilePath)).data.attributes;
+    if (profile.profileState !== "ACTIVE" || profile.profileType !== "IOS_APP_STORE" ||
+            profile.name !== name || !(Date.parse(profile.expirationDate) > Date.now())) fail("Inactive distribution profile.");
+    const links = await list(profilePath + "/certificates", {
+        "fields[certificates]": "certificateType,certificateContent,expirationDate"
     });
-    if (profile.attributes.profileState !== "ACTIVE" || profile.attributes.profileType !== "IOS_APP_STORE" ||
-            profile.attributes.name !== name) fail("Provisioning profile is not active for App Store distribution.");
-    const links = await list("/v1/profiles/" + profile.id + "/certificates");
-    if (links.length !== 1 || links[0].id !== cert.id) fail("Unexpected signing certificate in profile.");
-    writeFileSync(path("distribution.cer"), Buffer.from(cert.attributes.certificateContent, "base64"), {mode: 0o600});
-    writeFileSync(path("distribution.mobileprovision"), Buffer.from(profile.attributes.profileContent, "base64"), {mode: 0o600});
-    console.log("Confirmed profile", name, profile.attributes.profileState, "from", profile.attributes.createdDate,
-                "to", profile.attributes.expirationDate);
+    if (links.length !== 1) fail("Unexpected signing certificate count.");
+    const cert = links[0].attributes.certificateContent ? links[0] : (await get("/v1/certificates/" + links[0].id)).data;
+    const identity = new X509Certificate(Buffer.from(cert.attributes.certificateContent, "base64"));
+    if (cert.attributes.certificateType !== "DISTRIBUTION" || !identity.subject.split("\n").includes("OU=" + team) ||
+            !(Date.parse(identity.validFrom) <= Date.now() && Date.parse(identity.validTo) > Date.now())) {
+        fail("Distribution identity has expired or does not belong to the Son Sigorta team.");
+    }
+    const cn = identity.subject.match(/^CN=(.*)$/m)?.[1]?.normalize("NFC") || "";
+    console.log("Apple Distribution identity verified", "exact owner spelling", cn === "Apple Distribution: İlker Akbal (" + team + ")",
+                "ASCII owner spelling", cn === "Apple Distribution: Ilker Akbal (" + team + ")",
+                "from", identity.validFrom, "to", identity.validTo);
+    console.log("Confirmed profile", name, profile.profileState, "from", profile.createdDate, "to", profile.expirationDate);
+    if (mode === "status") return;
+    if (mode !== "distribution" || env.GITHUB_REPOSITORY !== "ilker-Akbal/Son_sigorta" ||
+            env.GITHUB_EVENT_NAME !== "workflow_dispatch" || env.GITHUB_ACTOR !== "ilker-Akbal" ||
+            env.GITHUB_TRIGGERING_ACTOR !== env.GITHUB_ACTOR || !env.SON_SIGORTA_SIGNING_DIR) {
+        fail("Distribution signing requires the repository owner.");
+    }
+    const path = file => env.SON_SIGORTA_SIGNING_DIR + "/" + file;
+    if (!identity.checkPrivateKey(createPrivateKey(readFileSync(path("distribution.pem"))))) {
+        fail("Existing distribution identity does not match the signing key. Check the Son Sigorta signing secret.");
+    }
+    writeFileSync(path("distribution.cer"), identity.raw, {mode: 0o600});
+    writeFileSync(path("distribution.mobileprovision"), Buffer.from(profile.profileContent, "base64"), {mode: 0o600});
 }
 
 async function main() {
@@ -375,7 +342,7 @@ async function main() {
     } else if (mode === "owner-access") {
         await linkOwner(build, await accountHolder());
     } else if (mode === "status") {
-        const results = await Promise.allSettled([metadata(), products(), accountHolder().then(owner => access(build, owner))]);
+        const results = await Promise.allSettled([metadata(), products(), distribution(), accountHolder().then(owner => access(build, owner))]);
         for (const result of results) {
             if (result.status === "rejected") {
                 console.error(result.reason.message);
