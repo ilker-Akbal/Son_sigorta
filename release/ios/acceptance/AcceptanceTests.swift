@@ -2,8 +2,6 @@ import XCTest
 import Vision
 import StoreKitTest
 
-private let gameID = "com.sonsigorta.game"
-
 private struct Word {
     let text: String
     let bounds: CGRect
@@ -140,6 +138,14 @@ final class AcceptanceTests: XCTestCase {
     }
 
     @MainActor
+    func testCreateShopSaveDirectory() throws {
+        let screen = try launch("tr")
+        try screen.tap("Yeni Oyun")
+        _ = try screen.waitFor("Çınar Mahallesi")
+        screen.app.terminate()
+    }
+
+    @MainActor
     func testOptionalShop() throws {
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "LocalProducts", withExtension: "storekit"))
         let session = try SKTestSession(contentsOf: fixture)
@@ -250,7 +256,7 @@ final class AcceptanceTests: XCTestCase {
 
     @MainActor
     private func launch(_ language: String) throws -> GameScreen {
-        let screen = GameScreen(app: XCUIApplication(bundleIdentifier: gameID))
+        let screen = GameScreen(app: XCUIApplication())
         screen.app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "tr" ? "tr_TR" : "en_US"]
         screen.app.launch()
         // A fresh installation may still show the engine splash after XCTest reports the process idle.

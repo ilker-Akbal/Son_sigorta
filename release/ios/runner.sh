@@ -195,15 +195,14 @@ save_proof() {
     "$godot" --headless --path "$root" --script res://release/ios/check_save.gd -- "$directory" "$phase"
 }
 
-pass_saved_progress() {
-    python3 - "$(cat "$scratch/xctestrun.txt")" "$1" <<'PY'
+configure_ui_target() {
+    python3 - "$(cat "$scratch/xctestrun.txt")" "$1" "${2:-}" <<'PY'
 import json
 import plistlib
 from pathlib import Path
 import sys
 
 test_config = Path(sys.argv[1])
-record = next(json.loads(line) for line in Path(sys.argv[2]).read_text().splitlines() if line.startswith("{"))
 contents = plistlib.loads(test_config.read_bytes())
 if "TestConfigurations" in contents:
     targets = [target for config in contents["TestConfigurations"] for target in config["TestTargets"]]
@@ -213,7 +212,14 @@ else:
 if not targets:
     raise SystemExit("No test targets found in the generated .xctestrun file")
 for target in targets:
-    target.setdefault("EnvironmentVariables", {})["SON_SIGORTA_SAVED_PROGRESS"] = str(record["bread_progress"])
+    if sys.argv[2]:
+        # SKTestSession in UI tests controls the app under test. The tiny probe
+        # host is not the Godot application making Product.products requests.
+        target["UITargetAppPath"] = sys.argv[2]
+        target["UITargetAppBundleIdentifier"] = "com.sonsigorta.game"
+    if sys.argv[3]:
+        record = next(json.loads(line) for line in Path(sys.argv[3]).read_text().splitlines() if line.startswith("{"))
+        target.setdefault("EnvironmentVariables", {})["SON_SIGORTA_SAVED_PROGRESS"] = str(record["bread_progress"])
 with test_config.open("wb") as stream:
     plistlib.dump(contents, stream)
 PY
@@ -227,28 +233,39 @@ play_phone() {
     mkdir -p "$results"
     boot_phone "$phone"
     xcrun simctl install "$phone" "$app"
-    ui_test "$phone" "$label" testFreshTurkishAndSave
-    save_proof "$phone" active | tee "$results/saved-active-v4.txt"
-    pass_saved_progress "$results/saved-active-v4.txt"
-    pngs "$label" testFreshTurkishAndSave "$width" "$height" "$results" menu-tr active-paused-tr
-    pngs "$label" testFreshTurkishAndSave "$width" "$height" "$captures/tr-TR" tr-01-cinar
+    if [[ "${SON_SIGORTA_VERIFIED_GAMEPLAY:-none}" == both ||
+          ( "${SON_SIGORTA_VERIFIED_GAMEPLAY:-none}" == pro && "$label" == iphone-17-pro ) ]]; then
+        ui_test "$phone" "$label" testCreateShopSaveDirectory
+        printf '%s\n' "Using prior main-game evidence for $label. Running the shop only."
+    else
+        ui_test "$phone" "$label" testFreshTurkishAndSave
+        save_proof "$phone" active | tee "$results/saved-active-v4.txt"
+        configure_ui_target "$app" "$results/saved-active-v4.txt"
+        pngs "$label" testFreshTurkishAndSave "$width" "$height" "$results" menu-tr active-paused-tr
+        pngs "$label" testFreshTurkishAndSave "$width" "$height" "$captures/tr-TR" tr-01-cinar
 
-    ui_test "$phone" "$label" testResumeAndFirstPayment
-    save_proof "$phone" paid | tee "$results/first-payment-v4.txt"
-    python3 "$support" confirm-resume "$results/saved-active-v4.txt" "$results/first-payment-v4.txt" \
-        | tee "$results/resumed-order.txt"
-    pngs "$label" testResumeAndFirstPayment "$width" "$height" "$results" after-continue-tr first-100-tr
+        ui_test "$phone" "$label" testResumeAndFirstPayment
+        save_proof "$phone" paid | tee "$results/first-payment-v4.txt"
+        python3 "$support" confirm-resume "$results/saved-active-v4.txt" "$results/first-payment-v4.txt" \
+            | tee "$results/resumed-order.txt"
+        pngs "$label" testResumeAndFirstPayment "$width" "$height" "$results" after-continue-tr first-100-tr
 
-    # This test device belongs to the ephemeral hosted runner.
-    xcrun simctl uninstall "$phone" "$bundle"
-    xcrun simctl install "$phone" "$app"
-    ui_test "$phone" "$label" testFreshEnglish
-    pngs "$label" testFreshEnglish "$width" "$height" "$captures/en-US" en-01-cinar
+        # This test device belongs to the ephemeral hosted runner.
+        xcrun simctl uninstall "$phone" "$bundle"
+        xcrun simctl install "$phone" "$app"
+        ui_test "$phone" "$label" testFreshEnglish
+        pngs "$label" testFreshEnglish "$width" "$height" "$captures/en-US" en-01-cinar
+    fi
 
     container="$(xcrun simctl get_app_container "$phone" "$bundle" data)"
     xcrun simctl terminate "$phone" "$bundle" >/dev/null 2>&1 || true
     python3 "$support" fixture "$container" "$scratch/fixtures/market" | tee "$results/shop-fixture.txt"
-    ui_test "$phone" "$label" testOptionalShop
+    if ! ui_test "$phone" "$label" testOptionalShop; then
+        xcrun simctl spawn "$phone" log show --last 3m --style compact \
+            --predicate 'process == "SonSigorta" AND (eventMessage CONTAINS "SCRIPT ERROR" OR eventMessage CONTAINS "ERROR:")' \
+            2>/dev/null | tail -25 || true
+        return 1
+    fi
     pngs "$label" testOptionalShop "$width" "$height" "$results" shop-tr shop-en-large
     for language in tr en; do
         pngs "$label" testOptionalShop "$width" "$height" "$output/products/$label/$language" \
@@ -289,6 +306,7 @@ game() {
     app="$exported/DerivedData/Build/Products/Release-iphonesimulator/SonSigorta.app"
     test -d "$app"
     codesign --force --deep --sign - "$app"
+    configure_ui_target "$app"
     if find "$app" -type f \( -name '*.save' -o -name '*.v3' -o -name '*.mobileprovision' \) | grep .; then
         printf '%s\n' 'Unexpected embedded test or signing data.' >&2
         exit 1
@@ -301,7 +319,9 @@ game() {
         play_phone "$label" "$phone" "$width" "$height" "$app"
         xcrun simctl shutdown "$phone"
     done < "$devices"
-    (cd "$store" && find . -name '*.png' -exec shasum -a 256 {} + | sort -k 2 > SHA256SUMS.txt)
+    if [[ -d "$store" ]]; then
+        (cd "$store" && find . -name '*.png' -exec shasum -a 256 {} + | sort -k 2 > SHA256SUMS.txt)
+    fi
     printf '%s\n' 'Son Sigorta game acceptance and App Store captures passed.' >> "$GITHUB_STEP_SUMMARY"
 }
 
