@@ -1,8 +1,8 @@
 # iPhone kabulü ve TestFlight
 
-Son Sigorta 1.0.0 RC2 · `com.sonsigorta.game` · iOS build adayı `4`
+Son Sigorta 1.0.0 RC2 · `com.sonsigorta.game` · [TestFlight 1.0.0 (4)](https://appstoreconnect.apple.com/apps/6843757817/testflight/ios)
 
-GitHub’da **Actions → Son Sigorta iPhone acceptance → Run workflow** ile başlat. GitHub deposunda **Settings → Secrets and variables → Actions → Variables** altındaki `SON_SIGORTA_APPLE_TEAM_ID` değerine bu oyuna ait on karakterli Apple Team ID’yi gir. Aynı adlı depo sırrı da okunabilir. Godot bu değeri Xcode projesini oluştururken ister. Simülatör derlemesinde kod imzalama kapalıdır. [GitHub Actions’ı elle çalıştırma](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) · [Godot iOS dışa aktarma](https://docs.godotengine.org/en/4.7/tutorials/export/exporting_for_ios.html)
+GitHub’da **Actions → Son Sigorta iPhone acceptance → Run workflow** ile başlat. GitHub deposunda **Settings → Secrets and variables → Actions → Variables** altındaki `SON_SIGORTA_APPLE_TEAM_ID` değerine bu oyuna ait on karakterli Apple Team ID’yi gir. Aynı adlı depo sırrı da okunabilir. Godot bu değeri Xcode projesini oluştururken ister. Simülatörde yerel çalıştırma imzası kullanılır. [GitHub Actions’ı elle çalıştırma](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) · [Godot iOS dışa aktarma](https://docs.godotengine.org/en/4.7/tutorials/export/exporting_for_ios.html)
 
 ## İşlem seçimi
 
@@ -17,17 +17,17 @@ GitHub’da **Actions → Son Sigorta iPhone acceptance → Run workflow** ile b
 
 Apple işlemleri için depodaki `SON_SIGORTA_APPLE_TEAM_ID` değişkeni ile `SON_SIGORTA_ASC_KEY_ID`, `SON_SIGORTA_ASC_ISSUER_ID` ve `SON_SIGORTA_ASC_PRIVATE_KEY` sırları kullanılır. İmza dosyası geçici dizinde sınırlı izinle açılır ve iş sonunda silinir. İş akışı App Review başvurusu veya herkese açık yayın yapmaz.
 
-## TestFlight imza seçimi
+## TestFlight dağıtım imzası
 
-- `automatic` Xcode’un geliştirme profiliyle arşivler. Bu yol için Apple ekibinde geliştirme profiline eklenebilecek kayıtlı cihaz gerekir.
-- `existing-distribution` Son Sigorta için ayrılmış `SON_SIGORTA_DISTRIBUTION_KEY` sırrıyla eşleşen mevcut Apple Distribution sertifikasını ve uygulamanın App Store profilini kullanır. Aygıt listesi gerektirmez.
-- `setup-distribution` yalnız hesabın ve deponun sahibi ilk kurulumu açıkça seçtiğinde kullanılabilir. Aynı anahtarın sertifikası ve doğru uygulamanın profili bulunursa bunları kullanır. Eksikse oluşturur. Bu adım ekip sertifika kotasını kullanabilir. Mevcut profilleri veya sertifikaları silmez. Sonraki çalışmalarda `existing-distribution` seçilir.
+22 Aralık 2026’da [1.0.0 (4) yüklendi](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50929757090) ve [iç test başladı](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50931357351). Sonraki teslimden önce `apple-status` ile mevcut numaraları kontrol et. Yalnız kullanılmamış, daha yüksek bir build numarası seç. Bir sürümü yeniden kontrol etmek için yükleme işlemini başlatma.
+
+`testflight` yalnız `Son Sigorta App Store RC2` profiliyle bağlı mevcut Apple Distribution sertifikasını kullanır. Ekip kimliği, süre, ürün kimliği ve özel anahtar eşleşmesi denetlenir. Dağıtım anahtarı depodaki `SON_SIGORTA_DISTRIBUTION_KEY` sırrından alınır. Profil ve sertifika Apple’dan indirilir. Her çalıştırmada geçici anahtar zinciri ve aktarım parolaları oluşturulur. İş akışı yeni bir sertifika oluşturmaz, mevcut sertifikayı veya profili iptal etmez.
 
 Dağıtım özel anahtarı App Store Connect API anahtarından ayrıdır. Özel anahtarlar, profil ve sertifikalar kaynak ağacına eklenmez. CI’da yalnız geçici anahtar zinciri ve geçici dosyalar kullanılır. [Apple’ın App Store profili kılavuzu](https://developer.apple.com/help/account/provisioning-profiles/create-an-app-store-provisioning-profile/)
 
 ## Ön kontrol
 
-macOS çalıştırıcısı seçili Xcode ve iOS SDK sürümlerini kaydeder. Kurulu iPhone 17 Pro ve varsa iPhone 17 Pro Max modellerinden SDK ile uyumlu en yeni çalışma ortamını seçer. Godot 4.7.2 ve şablonlar sürüm özetiyle birlikte doğrulanır. Resmî iOS şablonunun gerçek arm64 simülatör arşivleri denetlenir. Tam `simulator` koşusunda Faz 1–5 ve temiz kampanya yürütülür. `iphone-ui` yalnız Çınar’ın ilk devrine kadar ilerleyerek mağaza kaydını hazırlar. XCTest ön kontrolü bir test ekranına dokunma girdisi gönderir, sonucu görüntüden okur ve PNG dönüşümünü sınar. Bu adımlar Apple Team ID’den bağımsızdır.
+macOS çalıştırıcısı seçili Xcode ve iOS SDK sürümlerini kaydeder. Kurulu iPhone 17 Pro ve varsa iPhone 17 Pro Max modellerinden SDK ile uyumlu en yeni çalışma ortamını seçer. Godot 4.7.2 ve şablonlar sürüm özetiyle birlikte doğrulanır. Şablon kitaplıklarında çalıştırıcı mimarisi kontrol edilir. Gerekli arm64 simülatör kitaplıkları aynı Godot revizyonundan derlenir. Önbellek mimari, Xcode, SDK ve kaynak özetine göre seçilir. Tam `simulator` koşusunda Faz 1–5 ve temiz kampanya yürütülür. `iphone-ui` yalnız Çınar’ın ilk devrine kadar ilerleyerek mağaza kaydını hazırlar. Tam koşuda XCTest ön kontrolü bir test ekranına dokunma girdisi gönderir, sonucu görüntüden okur ve PNG dönüşümünü sınar. Bu adımlar Apple Team ID’den bağımsızdır.
 
 Simülatörün ilk açılışı en fazla 300 saniye beklenir. Süre aşılırsa açılış günlüğüyle birlikte açık bir altyapı hatası verilir. XCTest kabul şemasında debugger bağlantısı kapalıdır. Başarısız UI testinde tam `.xcresult` paketi ve ekleri kanıt arşivine alınır.
 

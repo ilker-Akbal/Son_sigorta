@@ -1,11 +1,12 @@
 # Son Sigorta 1.0.0 RC2 satın alma kontrol listesi
 
-iOS sürümü `1.0.0`, build adayı `4`. Android sürüm kodu `7`. Paket kimliği `com.sonsigorta.game`. Dört mahalle ve bütün finaller çevrimdışı oynanabilir. TestFlight derlemesi StoreKit ürünlerini sorgular. Windows ve Android’de yalnız kayıtlı temalar seçilebilir. [Ürün matrisi](IAP_PRODUCT_CATALOG.md) · [Test sonuçları](IAP_TEST_REPORT.md)
+iOS sürümü `1.0.0`, TestFlight build `4`. Android sürüm kodu `7`. Paket kimliği `com.sonsigorta.game`. Dört mahalle ve bütün finaller çevrimdışı oynanabilir. TestFlight derlemesi StoreKit ürünlerini sorgular. Windows ve Android’de yalnız kayıtlı temalar seçilebilir. [Ürün matrisi](IAP_PRODUCT_CATALOG.md) · [Test sonuçları](IAP_TEST_REPORT.md)
 
 ## App Store Connect
 
 - [x] 22 Aralık 2026 tarihinde uygulama `6843757817` ile beş ürünün her birinde 175 ülke ve bölge doğrulandı. Üç tüketilebilir paketin Türkiye baz fiyatları sırasıyla 29,99 TL, 79,99 TL ve 199,99 TL. İki kalıcı temanın her biri 49,99 TL.
 - [x] Beş ürünün kimliği, türü, Türkçe ve İngilizce metinleri katalogla eşleşiyor. Her ürünün Apple inceleme görseli `COMPLETE`. Ürünler `READY_TO_SUBMIT` durumunda. [Apple hesap kontrolü](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50922799097)
+- [x] [İmzalama, doğrulama ve yükleme](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50929757090) tamamlandı. [Apple işleme ve iç test](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50931357351) durumu `VALID` ve `IN_BETA_TESTING`. 4 numarası kullanıldı.
 - [ ] Fiziksel iPhone’da TestFlight ile beş fiyatı ve Sandbox işlemlerini doğrula. İptal, bekleme, ağ kesintisi, yeniden başlatma, iade ve ikinci cihazda iki temanın geri yüklenmesini ayrıca kaydet. [Apple test ortamları](https://developer.apple.com/documentation/storekit/testing-at-all-stages-of-development-with-xcode-and-the-sandbox)
 - [ ] Sürüm sayfasındaki eksik alanları tamamla. [TR ve EN açıklamalar ve inceleme notları](release/ios/APP_STORE.md). Görsellerin uygunluğunu denetle ve ürünleri ilk iOS sürümüyle ilişkilendir. Fiyatlandırma, vergi, sözleşme, destek, App Privacy ve derecelendirme kararlarını hesap sahibiyle kesinleştir. App Review ve genel yayın ayrıca yetkilendirilir.
 

@@ -308,9 +308,13 @@ async function distribution() {
         fail("Distribution identity has expired or does not belong to the Son Sigorta team.");
     }
     const cn = identity.subject.match(/^CN=(.*)$/m)?.[1]?.normalize("NFC") || "";
-    console.log("Apple Distribution identity verified", "exact owner spelling", cn === "Apple Distribution: İlker Akbal (" + team + ")",
-                "ASCII owner spelling", cn === "Apple Distribution: Ilker Akbal (" + team + ")",
-                "from", identity.validFrom, "to", identity.validTo);
+    // Match the known account, without putting the certificate or its subject in a public log.
+    const owner = cn.replace(/^Apple Distribution: /, "").replace(/ \(4WNJT722WH\)$/, "");
+    const match = owner.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").replace(/ı/g, "i") === "ilker akbal";
+    const casing = word => word === word.toUpperCase() ? "upper" : word === word.toLowerCase() ? "lower" : "title";
+    if (match) console.log("Confirmed distribution account", ...owner.split(" ").map(casing),
+                           owner.includes("İ") ? "Turkish uppercase I" : "Latin");
+    console.log("Apple Distribution identity verified", "from", identity.validFrom, "to", identity.validTo);
     console.log("Confirmed profile", name, profile.profileState, "from", profile.createdDate, "to", profile.expirationDate);
     if (mode === "status") return;
     if (mode !== "distribution" || env.GITHUB_REPOSITORY !== "ilker-Akbal/Son_sigorta" ||

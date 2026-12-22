@@ -4,6 +4,8 @@ Son Sigorta, bir mahallenin elektrik şebekesini yönettiğin dikey ekranlı bir
 
 ## 1.0.0 RC2
 
+iPhone sürümü 1.0.0 (4) TestFlight iç testinde. [Teslim ve doğrulama sonuçları](IAP_TEST_REPORT.md)
+
 Dört mahalleyi ve tüm finalleri ücretsiz oynayabilirsin. iPhone’da ana menüden veya duraklatma ekranından **Mağaza**’yı aç. Bakır ve Gece temalarını harita üzerinde inceleyebilirsin. İlk mahalle devrinden sonra kasa paketleri de açılır. Paketi seç, paranın gideceği mahalleyi ve yeni bakiyeyi kontrol et. Fiyatı App Store gösterir. Prestij çarpanı bu paketlere uygulanmaz.
 
 Kalıcı temaları aynı Apple hesabıyla **Satın almaları geri yükle** üzerinden geri alabilirsin. Kullanılan kasa paketleri yeniden verilmez. Kampanya ve mahalle bakiyeleri cihazda saklanır. Windows ve Android’de mevcut temaların varsa **Hat temaları** bölümünden değiştirebilirsin.

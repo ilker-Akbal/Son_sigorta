@@ -17,7 +17,19 @@
 | Android | Play doğrulayıcısı ve Billing 9.1.0 | 11 Python testi, debug ve release AAB denetimleri geçti. Pixel 8 API 36 emülatöründe yerel test imzalı APK seti eski Çınar kaydını 100 kasa ile açtı. Menü ve duraklatmada ödeme yok. Yazılımsal SwiftShader sınırına takılan görüntü için aynı paket ana makinenin GPU’suyla doğrulandı. |
 | Android · gerçek Play | HTTPS doğrulama ortamı ve kapalı test | Erişim yok. `VERIFY_URL` boş ve `CHECKOUT_APPROVED` kapalı. Lisans hesabı, yetkili sunucu ve test dağıtımı gerekiyor. |
 
-### Apple teslim kayıtları
+### TestFlight 1.0.0 (4)
+
+[36c042b9cbc436e453197af78f76b2cbc827eba4](https://github.com/ilker-Akbal/Son_sigorta/commit/36c042b9cbc436e453197af78f76b2cbc827eba4) kaynaklı [TestFlight çalışması](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50929757090) başarılı. Xcode 26.6, iPhoneOS SDK 26.5, arm64 ve Godot 4.7.2 ile alındı. Paket kimliği `com.sonsigorta.game`, Apple uygulama numarası `6843757817`.
+
+| Aşama | Kanıt |
+| --- | --- |
+| Manuel dağıtım imzası | Son Sigorta için bir Apple Distribution sertifikası ve `Son Sigorta App Store RC2` profili oluşturuldu. Profil `ACTIVE`. Sertifika 22.12.2026 02.45, profil 22.12.2026 02.55 başlangıçlı. Her ikisinin bitişi 22.12.2027 02.45 (Türkiye saati). |
+| Arşiv ve IPA | StoreKit bağlantısı, uygulama kimliği, sürüm, ekip, imza, dağıtım profili, uygulama yetkileri ve Apple paket doğrulaması geçti. Sertifika ve profil geçici anahtar zinciri üzerinden kullanıldı. Mevcut sertifikalar iptal edilmedi. |
+| Apple’a aktarım | Yükleme hatasız, tek uyarı 90725. Apple Nisan 2027’den itibaren iOS 27 SDK isteyeceğini bildirdi. [İşleme sırasında](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50930585320) `PROCESSING`, sonunda `COMPLETE`, `VALID` ve `READY_FOR_BETA_TESTING`. |
+| İç test | [Yalnız hesap sahibine erişim](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50931195484) sağlandı. [Apple sorgusu](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50931357351) `IN_BETA_TESTING`, grup yalnızca 4 numaralı build’e bağlı. Hesap sahibi TestFlight’tan iPhone’a kurduğunu bildirdi. |
+| Sonraki derlemeler | Tek seferlik sertifika ve profil oluşturma kodu teslimden sonra kaldırıldı. [Mevcut profil ve sertifika](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50931879160) Apple’dan salt okunur olarak kontrol edildi. Uyuşmazlıkta işlem durur. Yeni bir IPA veya ikinci yükleme yapılmadı. |
+
+### Önceki yükleme denemeleri ve hesap kontrolü
 
 - [Hesap kontrolü](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50922799097) beş ürünün türünü, TR/EN ad ve açıklamalarını, Türkiye fiyatlarını ve kayıtlı inceleme görsellerini doğruladı. Uygulama ve her ürün için 175 bölge. Ürünler `READY_TO_SUBMIT`.
 - [Build 2 iPhoneOS arşivi](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50921332241) Xcode 26.6 ve iPhoneOS SDK 26.5 ile üretildi. arm64, minimum iOS 15, StoreKit bağlantısı ve gömülü oyun metinleri kontrol edildi. [Yükleme](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50923120555) Apple paket analizinde `Invalid Signature` ile reddedildi. [Yükleme kaydı](https://github.com/ilker-Akbal/Son_sigorta/actions/runs/50923850524) `AWAITING_UPLOAD` gösterdi. Numara tekrar kullanılmadı.
