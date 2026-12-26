@@ -1,5 +1,21 @@
 # Son Sigorta
 
+**Elektriği getir, işletmeleri büyüt, mahalleyi canlandır.**
+
+`feat/idle-rework` dalı Godot 4.7.2 ile doğrudan yeni Çınar Mahallesi’ni açar. İşletmeler tek kasaya otomatik gelir sağlar. TR/EN, büyük metin, azaltılmış hareket, ses ve sahip olunan tema tercihleri desteklenir. Bu dalın yerel paketlerinde aktif mağaza yoktur.
+
+## Çınar için geliştirme notları
+
+- Giriş sahnesi `ui/idle.tscn`, ekonomi ve görünüm eşikleri `data/idle.json`, çeviriler `data/strings.json` ve `data/idle_strings.json` içindedir.
+- `user://idle-v1/` ayrı bir profildir. Sürümlü içerikte kasa, mahalle seviyeleri, ayarlar, tema hakları ve işlenmiş zaman birlikte saklanır. İki kayıt yuvası ve dosya bütünlüğü denetimi mevcut kayıt katmanını kullanır.
+- Aynı uygulama dizininde sağlam bir V4 kampanyası varsa Ayarlar’da tek seferlik, onaylı kopyalama sunulur. Dil, ses, erişilebilirlik ve tema hakları taşınır. Eski kasa, kampanya ilerlemesi, satın alma geçmişi ve bekleyen siparişler eski dosyalarda korunur. Kasa paketleri tekrar teslim edilmez.
+- Windows paketi `Windows RC2` ayarıyla, çıkış yolu açıkça `build/idle-cinar/windows/SonSigorta.exe` verilerek üretilir. `Android Cinar` ayarı eski kuruluma dokunmadan ayrı bir uygulama oluşturur. Android’in uygulama yalıtımı nedeniyle diğer kurulumun kayıtları bu pakette görünmez.
+- İzole kontroller için proje kökünde `godot --headless --path . --script res://tests/idle_sim.gd` ve `godot --headless --path . --script res://tests/idle_ui.gd` çalıştırılır. Arayüz testi grafik sürücüsüyle çalıştırıldığında sona `-- --screens=<mutlak-dizin>` eklenerek ekranlar kaydedilebilir.
+
+## Önceki kampanya ve yayın belgeleri
+
+Aşağıdaki bölümler `release/rc2-storekit-testflight` dalındaki kampanyaya aittir. Kampanyanın giriş sahnesi `main.tscn` korunmuştur.
+
 Son Sigorta, bir mahallenin elektrik şebekesini yönettiğin dikey ekranlı bir 2D oyundur. Dört mahallelik kampanya Çınar’daki ilk ekmek siparişinden Sanayi Bölgesi’nde Çift Vardiya’ya uzanır. Son final Şebeke Ustası rozetini ve serbest mahalle dönüşünü açar. Oyun Godot 4.7.2 ve GDScript ile geliştirildi. Ayarlardan Türkçe veya İngilizce seçilebilir.
 
 ## 1.0.0 RC2
