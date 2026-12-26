@@ -36,7 +36,7 @@ func _init() -> void:
 func present(id: String, stage: int, lit: bool, still: bool, language: String) -> void:
 	var moving := lit and not still
 	var english := language.to_lower().begins_with("en")
-	var level := clampi(stage, 1, 3) if lit else 0
+	var level := clampi(stage, 1, 4) if lit else 0
 	if _building == id and _stage == level and _english == english and is_processing() == moving:
 		return
 	_building = id
@@ -66,6 +66,8 @@ func _draw() -> void:
 	_oval(94, 113, 71, 5, SHADOW)
 	if _lit:
 		_oval(90, 111, 78, 9, Color("#ffd0652c"))
+	if _stage >= 4:
+		_festival()
 	match _building:
 		"bakery": _bakery()
 		"apartment": _apartment()
@@ -73,6 +75,42 @@ func _draw() -> void:
 		"tea": _tea_garden()
 		"workshop": _workshop()
 		"tram": _station()
+		"greengrocer": _greengrocer()
+		"florist": _florist()
+		"restaurant": _restaurant()
+		"market_depot": _market_depot()
+		"bazaar": _bazaar()
+		"square": _square()
+		"fishmonger": _fishmonger()
+		"cold_storage": _cold_storage()
+		"dock_office": _dock_office()
+		"warehouse": _warehouse()
+		"crane": _crane()
+		"ferry": _ferry()
+		"garage": _garage()
+		"textile": _textile()
+		"press": _press()
+		"heat_oven": _heat_oven()
+		"assembly": _assembly()
+		"factory": _factory()
+
+
+func _festival() -> void:
+	# At level 200 each business earns a pair of gold pennants.
+	for x in [20, 162]:
+		_line(x, 105, x, 24, INK, 3.5)
+		_line(x, 105, x, 24, GOLD, 1.4)
+		var tip: float = x + 22 + 2 * sin(_time * 2.4 + x)
+		_poly([x,25, tip,25, tip-6,33, tip,41, x,41], GOLD, 1.7)
+		_poly([x+4,33, x+9,28, x+14,33, x+9,38], CREAM)
+		_bulb(x, 22)
+		_glow(x, 24, 21)
+		for i in 2:
+			var cx: float = x + 9 + i * 9
+			var y := 9 + i * 6.0
+			var radius := 3 + 1.3 * sin(_time * 3.6 + x + i * PI)
+			_line(cx, y - radius, cx, y + radius, CREAM, 1.8)
+			_line(cx - radius, y, cx + radius, y, SUN, 1.8)
 
 
 # Keep the unpowered silhouette legible in blue moonlight.
@@ -444,7 +482,7 @@ func _tea_garden() -> void:
 		_poly([134,66, 143,55, 161,49, 178,55, 186,66], TILE, 2)
 		_poly([144,65, 161,50, 152,65], CREAM)
 		_poly([169,65, 161,50, 178,65], CREAM)
-		_tea_table(155, 110, 2 if _stage == 3 else 1)
+		_tea_table(155, 110, 2 if _stage >= 3 else 1)
 	else:
 		_pot(151, 109)
 	_tea_table(92, 114, 2 if _lit else 0)
@@ -563,3 +601,504 @@ func _station() -> void:
 		_garland(111, 41, 55, 4, 6)
 		_customer(76, 105, true, TEAL)
 		_pot(13, 111, true)
+
+
+# Pazar: open stalls, vivid fabrics and copper domes.
+func _crate(x: float, y: float, w := 24.0) -> void:
+	_box(x - w/2, y - 18, w, 18, WOOD, 1.6)
+	for s in [-1, 1]:
+		_line(x + s*(w/2-2), y-2, x - s*(w/2-2), y-16, CORAL, 2)
+	_box(x - w/2, y-19, w, 3, GOLD, 1.2)
+
+
+func _greengrocer() -> void:
+	_facade(32, 54, 107, LEAF, TEAL)
+	_window(40, 65, 90, 27)
+	_awning(19, 48, 135, JADE, 11)
+	_sign(53, 30, 71, "MANAV", "PRODUCE", TEAL.darkened(0.42))
+	# A half watermelon on the stall's sign.
+	for radius in [20, 16]:
+		var slice := []
+		for j in 13:
+			var point: Vector2 = Vector2(88, 10) + Vector2.from_angle(PI * j / 12)*radius
+			slice.append_array([point.x, point.y])
+		_poly(slice, TEAL if radius == 20 else CORAL, 1.6)
+	_line(69, 10, 107, 10, CREAM, 2)
+	for i in 4:
+		_disc(80 + 5*i, 17 + i%2*4, 1.4, PLUM)
+	var sway := sin(_time * 2.5) * 2
+	for x in [32, 141]:
+		_line(x, 61, x+sway, 69, INK)
+		_bulb(x+sway, 72, 4)
+	_box(28, 87, 117, 27, WOOD, 1.8)
+	for i in 5:
+		_produce(40 + i*23, 112, [TILE, GOLD, LEAF, CORAL, LEAF][i])
+		if _stage >= 2:
+			_produce(40 + i*23, 96, [LEAF, CORAL, GOLD, LEAF, TILE][i])
+	if _stage >= 3:
+		_produce(159, 114, LEAF)
+		_produce(159, 100, GOLD)
+		_pot(16, 115, true)
+		_garland(21, 44, 32, 4, 4)
+		_garland(126, 44, 31, 4, 4)
+
+
+func _flower(x: float, y: float, r: float, petals: Color) -> void:
+	for i in 6:
+		var p := Vector2.from_angle(i * TAU/6) * r * 0.62
+		_disc(x+p.x, y+p.y, r * 0.42, petals, 1.1)
+	_disc(x, y, r*0.45, GOLD, 1.3)
+
+
+func _florist() -> void:
+	_facade(39, 43, 90, Color("#eda1ac"), Color("#9b506d"))
+	_roof(32, 43, 103, 20, TEAL, JADE)
+	_window(45, 61, 24, 33)
+	_window(100, 61, 23, 33)
+	_door(74, 66, 21, 48, TEAL)
+	_sign(49, 41, 70, "ÇİÇEKÇİ", "FLORIST", PLUM)
+	_flower(83 + sin(_time * 1.7)*2, 24, 17, Color("#fb96b8"))
+	for x in [48, 117]:
+		_pot(x, 114)
+		_flower(x, 92, 10, CORAL if x == 48 else Color("#fb96b8"))
+	if _stage >= 2:
+		for x in [29, 140]:
+			_pot(x, 113, true)
+			_flower(x, 94, 8, CREAM)
+			_flower(x + 5, 102, 6, TILE)
+	if _stage >= 3:
+		_awning(32, 58, 104, Color("#b3406c"))
+		_garland(35, 38, 30, 4, 4)
+		_garland(102, 38, 34, 4, 4)
+
+
+func _restaurant() -> void:
+	_chimney(130, 24, 30)
+	_facade(26, 42, 114, Color("#ffd39e"), WOOD)
+	_roof(20, 40, 128, 16)
+	_awnings_and_tables()
+	# Copper casserole with two handles.
+	_box(56, 25, 58, 4, INK)
+	_poly([62,22, 108,22, 104,34, 66,34], CORAL, 2)
+	_oval(85, 21, 24, 4, INK)
+	_oval(85, 20, 22, 3, GOLD)
+	_disc(85, 16, 3, WOOD, 1.5)
+	_sign(43, 36, 86, "LOKANTA", "DINER", PLUM)
+
+
+func _awnings_and_tables() -> void:
+	_window(32, 67, 36, 27)
+	_window(103, 67, 31, 27)
+	_door(75, 68, 21, 46, TILE)
+	_awning(21, 55, 126, TILE, 11)
+	_tea_table(43, 115, 2 if _lit else 0)
+	if _stage >= 2:
+		_tea_table(134, 115, 2)
+	if _stage >= 3:
+		_bulb(26, 50, 5)
+		_bulb(139, 50, 5)
+		_pot(166, 110, true)
+
+
+func _market_depot() -> void:
+	_facade(26, 34, 119, Color("#de8758"), WOOD)
+	_poly([19,37, 85,10, 152,37], TEAL, 2)
+	_line(18, 36, 85, 9, JADE, 3)
+	_line(85, 9, 153, 36, JADE, 3)
+	_sign(53, 25, 65, "HAL", "DEPOT")
+	_box(38, 50, 95, 63, INK, 2)
+	_box(40, 53, 91, 58, GLASS)
+	var slats := 4 if _lit else 8
+	for i in slats:
+		_box(40, 52+i*7, 91, 7, BONE, 1)
+	_bulb(30, 53)
+	_bulb(140, 53)
+	if _lit:
+		var x := 72 + 19 * sin(_time * 1.5)
+		_crate(x, 111, 36)
+		_produce(x, 95, GOLD)
+	if _stage >= 2:
+		_crate(24, 115)
+		_crate(24, 96)
+		_produce(24, 79, LEAF)
+	if _stage >= 3:
+		_crate(145, 115, 42)
+		_produce(135, 98, TILE)
+		_produce(157, 98, LEAF)
+
+
+func _dome(x: float, y: float, r: float, color: Color) -> void:
+	_line(x, y-r-9, x, y-r+2, INK, 2)
+	_bulb(x, y-r-9, 2.7)
+	_disc(x, y, r, color, 2)
+	_oval(x, y, r*0.57, r*0.98, color.lightened(0.17))
+	_line(x, y-r, x, y, color, 1.8)
+
+
+func _bazaar() -> void:
+	_dome(47, 51, 25, TILE)
+	_dome(124, 51, 25, TILE)
+	_dome(86, 46, 33, TEAL)
+	_facade(17, 51, 139, Color("#ffd284"), WOOD)
+	_box(13, 48, 147, 6, TILE, 2)
+	for x in [43, 86, 129]:
+		_disc(x, 82, 18, NAVY, 1.6)
+		_box(x-18, 81, 36, 31, NAVY)
+		_window(x-12, 77, 24, 26, x == 86 or _stage >= 2)
+		_bulb(x, 70, 3 + sin(_time*2+x) * 0.4)
+	_sign(52, 40, 67, "ÇARŞI", "BAZAAR", PLUM)
+	if _stage >= 2:
+		_awning(19, 79, 48, TEAL, 5)
+		_awning(105, 79, 48, TILE, 5)
+		_produce(44, 113, GOLD)
+		_produce(129, 113, CORAL)
+	if _stage >= 3:
+		_garland(18, 46, 36, 8, 5)
+		_garland(119, 46, 38, 8, 5)
+		_pot(158, 114, true)
+
+
+func _square() -> void:
+	_oval(94, 101, 76, 13, GLASS)
+	_oval(94, 98, 72, 12, BONE)
+	_oval(94, 97, 67, 9, JADE if _lit else GLASS)
+	_box(75, 34, 38, 62, Color("#ffca86"), 2)
+	_dome(94, 32, 18, TILE)
+	_box(69, 32, 50, 5, WOOD, 2)
+	_disc(94, 53, 15, TEAL, 2)
+	_disc(94, 53, 12, CREAM, 1)
+	_line(94, 53, 89, 46, INK, 2)
+	_line(94, 53, 101, 51, INK, 2)
+	_window(86, 73, 16, 20)
+	for d in [-1, 1]:
+		var x: int = 94 + d*51
+		_box(x - 3, 52, 6, 46, TEAL, 1.6)
+		_bulb(x, 49, 6)
+		if _stage >= 2:
+			_garland(mini(x, 94 + d*20), 42, 31, 9, 5)
+			_pot(x+d*19, 105, true)
+		if _stage >= 3:
+			_customer(x+d*11, 107, d < 0, CORAL)
+		if _lit:
+			for j in 5:
+				var u := fposmod(j*0.2 + _time*0.8, 1)
+				_disc(94 + d*(16 + 19*u), 94 - 66*u*(1-u), 2.2, CREAM)
+	_oval(94, 97, 28, 5, TEAL)
+	_oval(94, 94, 28, 5, JADE)
+
+
+# İskele: cold blue glass, moorings and red navigation lights.
+func _fish(x: float, y: float, s: float) -> void:
+	_poly([x+s*1.5,y, x+s*2.5,y-s, x+s*2.5,y+s], TEAL, 1.4)
+	_oval(x, y, s*1.9, s, INK)
+	_oval(x, y, s*1.7, s*0.84, JADE)
+	_oval(x, y+s*0.4, s*1.45, s*0.4, BONE)
+	_disc(x-s, y-s*0.15, s*0.24, INK)
+
+
+func _fishmonger() -> void:
+	_facade(27, 49, 113, Color("#8fcad5"), GLASS)
+	_roof(20, 48, 126, 22, TEAL, JADE)
+	_fish(81, 24 + sin(_time*2)*2, 10)
+	_sign(48, 40, 71, "BALIK", "FISH")
+	_window(33, 69, 61, 30)
+	_door(106, 72, 24, 42, TEAL)
+	_awning(20, 57, 128, BLUE)
+	_box(30, 101, 70, 12, TEAL, 2)
+	_box(30, 98, 70, 5, CREAM, 1.6)
+	for i in 3:
+		_fish(41 + i*22, 96, 4.5)
+	if _stage >= 2:
+		_crate(151, 113, 33)
+		_fish(149, 91, 6.8)
+		_bulb(136, 48)
+	if _stage >= 3:
+		_garland(22, 40, 26, 7, 4)
+		_garland(119, 40, 26, 7, 4)
+		_crate(22, 115)
+
+
+func _cold_storage() -> void:
+	_facade(27, 36, 119, BONE, BLUE)
+	_box(22, 31, 130, 9, TEAL, 2)
+	for i in 7:
+		_box(26 + i*18, 44, 9, 31, Color("#90b7d0"))
+	_box(78, 64, 59, 50, NAVY, 2)
+	for i in 2:
+		_box(81 + i*27, 67, 26, 43, BLUE, 2)
+		_window(86 + i*27, 73, 16, 13)
+		_box(97+i*10, 93, 3, 10, CREAM)
+	_sign(43, 40, 86, "SOĞUK", "COLD")
+	_disc(86, 26, 18, GLASS, 2)
+	for i in 6:
+		var ray := Vector2.from_angle(i*PI/3+_time*0.25)
+		var a := Vector2(86,26) + ray*8
+		_line(86, 26, 86+ray.x*14, 26+ray.y*14, CREAM, 2.4)
+		for s in [-1, 1]:
+			var b := a + ray.rotated(s)*6
+			_line(a.x, a.y, b.x, b.y, CREAM, 1.8)
+	_gear(49, 86, 18, _time, TEAL)
+	if _stage >= 2:
+		_gear(56, 105, 9, -_time, TEAL)
+		_bulb(135, 50)
+	if _stage >= 3:
+		_crate(152, 112)
+		_crate(152, 93)
+		_garland(18, 28, 46, 8, 6)
+
+
+func _dock_office() -> void:
+	_poly([97,108, 111,29, 132,29, 146,108], CREAM, 2.3)
+	for i in 3:
+		var x := 109 - 4*i
+		var y := 38 + 24*i
+		_poly([x,y, 243-x,y, 245-x,y+12, x-2,y+12], TILE, 1)
+	_box(107, 17, 28, 17, SUN if _lit else GLASS, 2)
+	_poly([100,17, 121,4, 142,17], TEAL, 2)
+	_box(102, 31, 38, 5, TEAL, 1.8)
+	_bulb(121, 24, 5 + sin(_time*2))
+	_facade(28, 60, 72, CREAM, TEAL)
+	_roof(21, 58, 86, 23, BLUE, BONE)
+	_sign(30, 48, 68, "İSKELE", "PIER")
+	_window(34, 75, 29, 24)
+	_door(72, 72, 19, 41, TILE)
+	if _stage >= 2:
+		_window(118, 77, 13, 20)
+		_crate(21, 114)
+	if _stage >= 3:
+		_garland(21, 33, 81, 7, 9)
+		_pot(148, 112, true)
+
+
+func _container(x: float, y: float, color: Color) -> void:
+	_box(x-22, y-20, 44, 20, color, 1.6)
+	for i in 7:
+		_box(x - 18 + 5.5*i, y-17, 2, 14, SHADOW)
+	_box(x-19, y-18, 8, 4, BONE)
+
+
+func _warehouse() -> void:
+	_facade(23, 40, 122, Color("#75b1b6"), GLASS)
+	_roof(16, 37, 137, 18, NAVY, BLUE)
+	_sign(44, 32, 78, "AMBAR", "CARGO")
+	_box(33, 55, 103, 55, NAVY, 2)
+	for i in 3:
+		_window(37 + i*32, 58, 26, 16)
+	_container(61, 112, TILE)
+	_container(108, 112, BLUE)
+	_bulb(141, 47, 3.2 + 0.8*sin(_time*2))
+	if _stage >= 2:
+		_container(61, 92, TEAL)
+		_container(108, 92, CORAL)
+	if _stage >= 3:
+		_container(151, 114, GOLD)
+		_crate(25, 114)
+		_bulb(28, 47)
+
+
+func _crane() -> void:
+	for x in [40, 70]:
+		_box(x, 18, 7, 96, GOLD, 2)
+	for i in 4:
+		var y := 30 + i*20
+		_line(46, y, 71, y+20, WOOD, 3.5)
+		_line(71, y, 46, y+20, WOOD, 3.5)
+	_line(21, 29, 59, 8, INK, 3)
+	_line(59, 8, 159, 25, INK, 3)
+	_box(16, 23, 152, 12, GOLD, 2)
+	for i in 14:
+		_line(20 + i*10, 34, 27 + i*10, 24, WOOD, 2.3)
+	_box(16, 35, 18, 21, TEAL, 2)
+	_box(66, 36, 35, 30, GOLD, 2)
+	_window(72, 40, 23, 15)
+	_bulb(60, 8)
+	_bulb(165, 26)
+	_box(27, 104, 64, 10, NAVY, 1.7)
+	var lift := 88.0 + sin(_time * 1.5) * 12.0 if _lit else 109.0
+	_line(137, 35, 137, lift-30, INK, 2)
+	_line(137, lift-30, 119, lift-18, INK, 2)
+	_line(137, lift-30, 155, lift-18, INK, 2)
+	_container(137, lift, TILE)
+	if _stage >= 2:
+		_container(37, 115, BLUE)
+		_container(37, 95, TEAL)
+	if _stage >= 3:
+		_container(85, 115, CORAL)
+		_garland(98, 33, 66, 6, 7)
+
+
+func _ferry() -> void:
+	var bob := sin(_time*2.2) * 1.6
+	_oval(92, 111, 88, 7, TEAL)
+	_oval(88, 112, 82, 4, BONE)
+	_chimney(70, 26+bob, 28)
+	_chimney(99, 26+bob, 28)
+	_box(35, 45+bob, 117, 45, CREAM, 2)
+	for i in 2:
+		_box(28, 42+bob+i*21, 131, 5, TILE, 1.7)
+		for j in 7:
+			_window(40+j*15, 49+bob+i*21, 11, 10, i == 0 or _stage >= 2)
+	_poly([9,86+bob, 178,86+bob, 157,109+bob, 36,109+bob], NAVY, 2.3)
+	_box(12, 87+bob, 163, 4, TILE)
+	for i in 7:
+		_disc(43+i*17, 98+bob, 3.4, SUN if _lit else BLUE, 1.3)
+	if _stage >= 2:
+		_box(114, 25+bob, 29, 17, CREAM, 1.8)
+		_window(119, 27+bob, 19, 10)
+		_bulb(150, 39+bob)
+	if _stage >= 3:
+		_line(45, 42+bob, 45, 11+bob, INK, 2.2)
+		_poly([45,11+bob, 22,15+bob, 45,22+bob], TILE, 1.5)
+		_garland(45, 14+bob, 97, 7, 10)
+
+
+# Sanayi: brick halls and moving machinery.
+func _industrial_hall(tr: String, en: String, siding: Color) -> void:
+	_facade(27, 42, 117, siding, WOOD)
+	_box(22, 36, 128, 9, NAVY, 2)
+	_box(23, 37, 126, 3, BONE)
+	_box(36, 55, 98, 57, NAVY, 2)
+	for i in 3:
+		_window(40 + i*32, 60, 26, 14)
+	_sign(44, 34, 83, tr, en)
+	_bulb(31, 52)
+	_bulb(139, 52)
+	for i in 11:
+		_line(36 + i*9, 112, 40 + i*9, 106, GOLD, 4)
+	if _stage >= 2:
+		_box(138, 72, 16, 32, BONE, 2)
+		_gear(146, 81, 7, _time, BLUE)
+		_gear(146, 95, 7, -_time, BLUE)
+	if _stage >= 3:
+		_crate(155, 113)
+		_crate(25, 113)
+		_bulb(149, 33, 4)
+		_bulb(23, 33, 4)
+
+
+func _garage() -> void:
+	_roof(20, 36, 126, 21, TEAL, JADE)
+	_industrial_hall("GARAJ", "GARAGE", BLUE)
+	_disc(84, 21, 15, NAVY, 2)
+	_gear(84, 21, 12, _time*0.7, BONE)
+	var lift := 4 * (1 + sin(_time * 2.2)) if _lit else 0.0
+	_box(52, 98-lift, 66, 4+lift, BONE, 1.4)
+	_poly([51,91-lift, 65,87-lift, 75,77-lift, 99,77-lift, 107,87-lift,
+			120,91-lift, 120,99-lift, 51,99-lift], TILE, 2)
+	_poly([70,87-lift, 77,79-lift, 97,79-lift, 103,87-lift], BONE, 1.5)
+	_line(87, 79-lift, 87, 87-lift, NAVY, 2)
+	for x in [65, 105]:
+		_disc(x, 99-lift, 7, INK)
+		_disc(x, 99-lift, 3, BONE)
+	_bulb(118, 93-lift, 2.5)
+
+
+func _textile() -> void:
+	_facade(29, 42, 112, Color("#dd8c9d"), PLUM)
+	_roof(23, 42, 126, 24, PLUM, CORAL)
+	_window(37, 56, 96, 27)
+	_sign(48, 35, 75, "DOKUMA", "TEXTILE")
+	# Coloured bolts of cloth on a rocking loom.
+	_box(36, 86, 99, 23, NAVY, 2)
+	for i in 4:
+		var x := 48 + i * 24
+		var y := 84 + 3 * sin(_time * 3 + i)
+		_box(x - 8, y, 16, 105 - y, [JADE, TILE, GOLD, BLUE][i], 1.5)
+		_box(x - 11, y - 3, 22, 4, CREAM, 1.6)
+		_box(x - 11, 104, 22, 4, BONE, 1.3)
+		for j in 3:
+			_line(x - 7, y+5+j*4, x+6, y+3+j*4, SHADOW, 1)
+	if _stage >= 2:
+		_awning(24, 53, 123, Color("#be4363"))
+		_crate(151, 111)
+	if _stage >= 3:
+		_garland(22, 36, 25, 5, 4)
+		_garland(124, 36, 25, 5, 4)
+		_pot(22, 115, true)
+
+
+func _press() -> void:
+	_chimney(131, 24, 34)
+	_industrial_hall("PRES", "PRESS", CORAL)
+	_gear(48, 27, 15, _time, GOLD)
+	_box(65, 56, 42, 16, BONE, 2)
+	for x in [59, 107]:
+		_box(x, 60, 6, 44, BLUE, 1.7)
+	var depth := 87 + sin(_time*3)*8
+	_box(77, 61, 18, depth-61, GLASS, 2)
+	_box(66, depth-6, 40, 7, GOLD, 2)
+	_box(68, 97, 36, 7, CORAL, 1.4)
+	_box(49, 101, 76, 5, BONE, 1.4)
+
+
+func _heat_oven() -> void:
+	for x in [46, 111, 133]:
+		_chimney(x, 23 + x%8, 31)
+	_facade(25, 46, 119, WOOD, PLUM)
+	_box(20, 40, 132, 7, TILE, 2)
+	_sign(42, 36, 87, "ISIL FIRIN", "FURNACE")
+	_disc(83, 87, 31, TILE, 2)
+	_disc(83, 87, 24, NAVY, 2)
+	_box(59, 87, 48, 25, NAVY)
+	if _lit:
+		for i in 5:
+			var x := 65 + i*9
+			var y := 75 + 3*absi(i-2) + sin(_time*6 + i)*6
+			_poly([x-7,104, x,y, x+8,104], CORAL)
+			_poly([x-6,104, x,y+9, x+6,104], SUN)
+		_glow(83, 88, 36)
+	_box(53, 104, 61, 10, BONE, 2)
+	for x in [42, 124]:
+		_box(x-5, 59, 10, 36, PLUM, 1.6)
+		for i in 5:
+			_box(x-4, 62+i*6, 8, 3, GOLD if _lit else BLUE)
+	if _stage >= 2:
+		_container(144, 114, TEAL)
+		_bulb(128, 53)
+	if _stage >= 3:
+		_gear(29, 103, 14, _time, BLUE)
+		_garland(21, 31, 78, 5, 8)
+
+
+func _assembly() -> void:
+	_chimney(57, 26, 24)
+	_industrial_hall("MONTAJ", "ASSEMBLY", TEAL)
+	_box(43, 93, 85, 10, BONE, 2)
+	for i in 7:
+		_disc(50 + i*12, 98, 3.5, GLASS, 1)
+	for i in 3:
+		var x := 50 + fposmod(i*23 + _time*12, 69)
+		_box(x, 83, 11, 10, CORAL if i != 1 else GOLD, 1.5)
+	var reach := 91 + sin(_time*2)*18
+	_line(110, 62, 84, 58, INK, 10)
+	_line(110, 62, 84, 58, GOLD, 6)
+	_line(84, 58, reach, 76, INK, 9)
+	_line(84, 58, reach, 76, GOLD, 5)
+	_disc(84, 58, 6, BONE, 2)
+	_box(reach-6, 74, 12, 5, BLUE, 1.6)
+
+
+func _factory() -> void:
+	for x in [40, 65, 119, 142]:
+		_chimney(x, 22 + x%11, 52)
+	_facade(21, 52, 130, TILE, PLUM)
+	for x in [16, 69, 119]:
+		_poly([x,53, x+35,32, x+35,53], BLUE, 1.7)
+		_line(x-3, 53, x+37, 31, BONE, 2.5)
+	_box(15, 51, 141, 6, NAVY, 1.7)
+	for x in [28, 121]:
+		_window(x, 62, 23, 18)
+		_window(x, 87, 23, 16, _stage >= 2)
+	_box(55, 39, 62, 75, BONE, 2)
+	_sign(48, 39, 76, "FABRİKA", "FACTORY")
+	_box(62, 61, 48, 53, NAVY, 2)
+	_gear(84, 78, 17, _time*0.9, GOLD)
+	_gear(99, 97, 11, -_time*0.9, BLUE)
+	if _stage >= 2:
+		_container(34, 114, TEAL)
+		_container(139, 114, CORAL)
+	if _stage >= 3:
+		_bulb(59, 35, 4)
+		_bulb(113, 35, 4)
+		_garland(16, 52, 31, 6, 5)
+		_garland(124, 52, 35, 6, 5)

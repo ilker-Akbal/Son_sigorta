@@ -97,7 +97,7 @@ class Emblem extends Control:
 				draw_circle(mid, 14, tone, true, -1, true)
 				draw_circle(mid, 11, Color("#db832e"), false, 1.7, true)
 				draw_arc(mid, 12, 3.5, 5.1, 12, Color("#fff4ae"), 2.0, true)
-				draw_set_transform(Vector2(5, 5), 0, Vector2(0.7, 0.7))
+				draw_set_transform(size * (5.0 / 32.0), 0, size * (0.7 / 32.0))
 				_bolt(Color("#965121"))
 			"bolt":
 				_bolt(tone)

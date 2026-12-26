@@ -2,15 +2,23 @@
 
 **Elektriği getir, işletmeleri büyüt, mahalleyi canlandır.**
 
-`feat/idle-rework` dalı Godot 4.7.2 ile doğrudan yeni Çınar Mahallesi’ni açar. İşletmeler tek kasaya otomatik gelir sağlar. TR/EN, büyük metin, azaltılmış hareket, ses ve sahip olunan tema tercihleri desteklenir. Bu dalın yerel paketlerinde aktif mağaza yoktur.
+`feat/idle-rework` dalı Godot 4.7.2 ile Çınar, Pazar, İskele ve Sanayi’deki 24 binayı tek kasada birleştirir. Merkez yeni bağlantılar için kapasite sağlar. Bina seviyeleri gücü değiştirmez. Kalıcı planlar prestij puanıyla alınır. Bu yerel sürümde gerçek para mağazası kapalıdır.
 
-## Çınar için geliştirme notları
+## Ekonomi ve kayıt
 
-- Giriş sahnesi `ui/idle.tscn`, ekonomi ve görünüm eşikleri `data/idle.json`, çeviriler `data/strings.json` ve `data/idle_strings.json` içindedir.
-- `user://idle-v1/` ayrı bir profildir. Sürümlü içerikte kasa, mahalle seviyeleri, ayarlar, tema hakları ve işlenmiş zaman birlikte saklanır. İki kayıt yuvası ve dosya bütünlüğü denetimi mevcut kayıt katmanını kullanır.
-- Aynı uygulama dizininde sağlam bir V4 kampanyası varsa Ayarlar’da tek seferlik, onaylı kopyalama sunulur. Dil, ses, erişilebilirlik ve tema hakları taşınır. Eski kasa, kampanya ilerlemesi, satın alma geçmişi ve bekleyen siparişler eski dosyalarda korunur. Kasa paketleri tekrar teslim edilmez.
-- Windows paketi `Windows RC2` ayarıyla, çıkış yolu açıkça `build/idle-cinar/windows/SonSigorta.exe` verilerek üretilir. `Android Cinar` ayarı eski kuruluma dokunmadan ayrı bir uygulama oluşturur. Android’in uygulama yalıtımı nedeniyle diğer kurulumun kayıtları bu pakette görünmez.
-- İzole kontroller için proje kökünde `godot --headless --path . --script res://tests/idle_sim.gd` ve `godot --headless --path . --script res://tests/idle_ui.gd` çalıştırılır. Arayüz testi grafik sürücüsüyle çalıştırıldığında sona `-- --screens=<mutlak-dizin>` eklenerek ekranlar kaydedilebilir.
+- Giriş sahnesi `ui/idle.tscn`, tek ekonomi tablosu `data/idle.json`, TR/EN metinleri `data/strings.json` ve `data/idle_strings.json` içindedir.
+- Bağlantı ve merkez bedelleri, tekil seviye ücretleri ve prestij eşikleri ondalık dizgelerdir. `sim/idle_money.gd` tutarları tam sayıyla işler. `sim/idle_economy.gd` tekil fiyatların ön toplamından toplu teklif üretir. Gelir, seviye ve planlardan yeniden hesaplanır.
+- `user://idle-v2/` kasayı, toplam uygun üretimi, puanları, planları ve son işlenen zamanı iki kayıt yuvasında tutar. Kasa ile toplam üretimin binde birlik kesirleri ayrı saklanır. Kayıt onayı gelmeden bağlantı, plan, devir veya çevrimdışı ödeme yayımlanmaz.
+- İlk geçişte `user://idle-v1/` salt okunur. Eski para, seviyeler, ayarlar ve tema hakları kopyalanır. Bağlı binaları besleyecek en küçük merkez kurulur. Son V1 çevrimdışı dönemi eski gelirle en fazla sekiz saat üzerinden kapatılır. Alınan bakiye ve geçiş geliri prestije sayılmaz.
+- Aynı uygulama dizininde sağlam V4 kampanyası varsa Ayarlar’da tek seferlik onaylı aktarım sunulur. Dil, ses, erişilebilirlik ve tema hakları taşınır. Eski kasa, kampanya ilerlemesi, işlem geçmişi ve bekleyen siparişler V4’te korunur. Gerçek para paketleri yeniden teslim edilmez.
+
+## Yerel doğrulama
+
+- Windows çıktısı için `Windows RC2` ayarına `build/idle-v2/windows/SonSigorta.exe` yolu verilir. Önceki paketin klasörü korunur.
+- `godot --headless --path . --script res://tests/idle_sim.gd` izole profillerde kayıt, işlem, büyük para ve saat davranışlarını sınar.
+- `godot --path . --script res://tests/idle_ui.gd -- --districts` normal düğmelerle devir ve dört bölgeyi sınar. Bekleme süresi hızlandırılır. Sonuna `--screens=<mutlak-dizin>` eklenerek ekranlar kaydedilebilir.
+- `python -B tests/idle_reference.py --reference-dir <eklerin-bulunduğu-dizin>` iki referans JSON ile tüm fiyatları, eşikleri ve dört senaryonun olaylarını karşılaştırır. Dizin verilmezse tablolar ve hesap kuralları yine doğrulanır.
+- Referans senaryoları sıfır karar süresi kabul eder ve oturum bitiminde kesri aşağı yuvarlar. Oyun kesirleri korur. Öneriler ilk alınabilir adımı gösterir. Yaklaşık 12 saniyelik mevcut gelirle erişilebilecek çoklu seviyeler tek öneride toplanabilir. Bu seçim fiyatları değiştirmez.
 
 ## Önceki kampanya ve yayın belgeleri
 
