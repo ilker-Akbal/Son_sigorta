@@ -25,6 +25,13 @@ on:
           - arm64
           - intel
         default: arm64
+      qa_device:
+        description: Scope for isolated iPhone checks
+        type: choice
+        options:
+          - both
+          - pro-max
+        default: both
       build_number:
         description: iOS device CFBundleVersion
         type: string
@@ -146,6 +153,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'simulator' || inputs.operation == 'iphone-ui' || inputs.operation == '')
     runs-on: ${{ inputs.mac_host == 'intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 95
+    env:
+      QA_DEVICE: ${{ inputs.qa_device }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

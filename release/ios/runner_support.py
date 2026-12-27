@@ -36,13 +36,22 @@ def choose_devices(inventory_path, sdk):
             print(label, model, udid, ".".join(map(str, version)), width, height, sep="\t")
 
 
+def warm_simulator(udid, log):
+    # simctl boot asks CoreSimulator to start the device. Its process can
+    # outlive this step; bootstatus below remains the authoritative gate.
+    with log.open("wb") as stream:
+        subprocess.Popen(["xcrun", "simctl", "boot", udid], stdin=subprocess.DEVNULL,
+                         stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
+    print("Requested background simulator startup:", udid)
+
+
 def boot_simulator(udid):
     # A stuck first boot must not consume the entire acceptance job.
     try:
-        subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=300)
+        subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=600)
     except subprocess.TimeoutExpired:
         raise SystemExit(
-            f"::error::iPhone simulator boot exceeded 300 seconds (device {udid})."
+            f"::error::iPhone simulator boot exceeded 600 seconds (device {udid})."
         ) from None
 
 
@@ -101,6 +110,9 @@ def main():
     devices = commands.add_parser("devices")
     devices.add_argument("inventory", type=Path)
     devices.add_argument("sdk")
+    warm = commands.add_parser("warm")
+    warm.add_argument("udid")
+    warm.add_argument("log", type=Path)
     boot = commands.add_parser("boot")
     boot.add_argument("udid")
     locate = commands.add_parser("save-directory")
@@ -119,6 +131,8 @@ def main():
     match args.command:
         case "devices":
             choose_devices(args.inventory, args.sdk)
+        case "warm":
+            warm_simulator(args.udid, args.log)
         case "boot":
             boot_simulator(args.udid)
         case "save-directory":

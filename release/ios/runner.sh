@@ -18,6 +18,13 @@ mkdir -p "$evidence" "$scratch"
 export SON_SIGORTA_TEST_SAVE_DIR="$scratch/isolated-profile"
 touch "$root/build/.gdignore"
 
+select_phone() {
+    if [[ "${QA_DEVICE:-}" == pro-max ]] && grep -q '^iphone-17-pro-max' "$devices"; then
+        grep '^iphone-17-pro-max' "$devices" > "$scratch/selected.tsv"
+        cp "$scratch/selected.tsv" "$devices"
+    fi
+}
+
 inventory() {
     local sdk
     sdk="$(xcrun --sdk iphonesimulator --show-sdk-version)"
@@ -33,6 +40,10 @@ inventory() {
     [[ "${sdk%%.*}" -ge 26 ]]
     xcrun simctl list devices available -j > "$scratch/devices.json"
     python3 "$support" devices "$scratch/devices.json" "$sdk" | tee "$devices" "$evidence/iphones.tsv"
+    if [[ "${GITHUB_JOB:-}" == iphone ]]; then
+        select_phone
+        python3 "$support" warm "$(awk -F '\t' 'NR==1 {print $3}' "$devices")" "$scratch/warm-first.log"
+    fi
 }
 
 fetch() {
@@ -112,7 +123,7 @@ regressions() {
 
 boot_phone() {
     local phone="$1"
-    python3 "$support" boot "$phone"
+    python3 "$support" boot "$phone" 2>&1 | tee "$evidence/$phone-boot.log"
     if ! xcrun simctl status_bar "$phone" override --time 9:41 --batteryLevel 100; then
         printf '%s\n' 'Simulator status bar override was unavailable. Continuing with the device status bar.'
     fi
@@ -244,14 +255,43 @@ play_phone() {
     pngs "$label" testResumeIdle "$width" "$height" "$results" resumed-tr
     # The rewarded demo is never requested on a production build. Only a
     # callback acknowledged by an actual V3.2 save counts as delivery.
+    if [[ -e "$trace_file" ]]; then
+        cp "$trace_file" "$results/ads-before-relaunch.txt"
+    fi
     if [[ -e "$trace_file" ]] && grep -Fq "reward offline" "$trace_file"; then
-        save_proof "$phone" reward | tee "$results/reward.txt"
+        pngs "$label" testResumeIdle "$width" "$height" "$results" native-presentation native-after
+        # XCTest terminates even if the SDK is still in front of the paused
+        # game. Reopen the same app container and let the native reward mailbox
+        # replay, without touching an ad, a close control or the save files.
+        if ! grep -q '^acknowledged' "$trace_file"; then
+            echo "Reopening the interrupted offline offer on the original profile."
+            xcrun simctl launch "$phone" "$bundle"
+            local end=$((SECONDS + 150))
+            until grep -q '^acknowledged' "$trace_file" || (( SECONDS >= end )); do sleep 2; done
+            cp "$trace_file" "$results/ads-replayed.txt"
+            xcrun simctl terminate "$phone" "$bundle" || true
+        fi
+        if ! save_proof "$phone" reward | tee "$results/reward.txt"; then
+            reward_failure=true
+            echo "::error::Offline callback received, but the isolated save did not claim it exactly once."
+        fi
+    fi
+    if [[ "$label" == iphone-17-pro ]]; then
+        local next_phone
+        next_phone="$(awk -F '\t' '$1=="iphone-17-pro-max" {print $3}' "$devices")"
+        if [[ -n "$next_phone" ]]; then
+            python3 "$support" warm "$next_phone" "$scratch/warm-max.log"
+        fi
     fi
     for language in tr en; do
         method="testPreview${language}"
         xcrun simctl terminate "$phone" "$bundle" >/dev/null 2>&1 || true
         python3 "$support" fixture "$container" "$scratch/fixtures/$language" | tee -a "$results/fixtures.txt"
-        ui_test "$phone" "$label" "$method"
+        cp "$trace_file" "$results/ads.txt" 2>/dev/null || true
+        if ! ui_test "$phone" "$label" "$method"; then
+            cp "$trace_file" "$results/ads.txt" 2>/dev/null || true
+            return 1
+        fi
         pngs "$label" "$method" "$width" "$height" "$results" "$language-away" "$language-offer" "$language-upgrade" "$language-shop"
         pngs "$label" "$method" "$width" "$height" "$captures/$language" "$language-cinar" "$language-plans"
         if grep -Fq "Localized Remove Ads price visible" "$evidence/$label-$method.log"; then
@@ -282,7 +322,8 @@ game() {
         exit 2
     fi
     printf '::add-mask::%s\n' "$team"
-    local label model phone runtime width height app exported
+    select_phone
+    local label model phone runtime width height app exported reward_failure=false
     IFS=$'\t' read -r label model phone runtime width height < "$devices"
     SON_SIGORTA_GODOT="$godot" SON_SIGORTA_SIMULATOR_UDID="$phone" \
         bash release/ios/build.sh simulator-build 2>&1 | tee "$evidence/godot-xcode-build.log"
@@ -306,6 +347,7 @@ game() {
     if [[ -d "$store" ]]; then
         (cd "$store" && find . -name '*.png' -exec shasum -a 256 {} + | sort -k 2 > SHA256SUMS.txt)
     fi
+    [[ "$reward_failure" == false ]] || return 1
     printf '%s\n' 'Idle app launch, resume and capture completed. Inspect ad, store and fixture evidence separately.' >> "$GITHUB_STEP_SUMMARY"
 }
 
