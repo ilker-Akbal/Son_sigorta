@@ -1,4 +1,4 @@
-// Writes are limited to explicitly authorized owner access. Do not log Apple bodies or personal data.
+// Only owner beta access and the guarded Remove Ads review attachment can write. Do not log Apple bodies or personal data.
 import { createPrivateKey, sign, X509Certificate } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";

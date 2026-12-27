@@ -274,15 +274,26 @@ async function place(api, context, row, photos, write) {
 
 async function reconcile(api, photos, write) {
     const parents = await target(api);
+    // Editors may have updated the store copy since the initial import.
+    // Approved capture operations are image-only, never text updates.
+    if (photos.length) {
+        const type = "appStoreVersionLocalizations";
+        const rows = await api(pathOf(parents.appStoreVersion) + "/" + type, {limit: 200});
+        const context = await screenshotTarget(api, photos);
+        const targets = locales.map(locale => ({
+            row: one(rows.filter(r => r.type === type && r.attributes.locale === locale), locale + " draft"),
+            photos: photos.filter(p => p.locale === locale)
+        }));
+        for (const item of targets) await place(api, context, item.row, item.photos, false);
+        if (write) {
+            const latest = await target(api);
+            requireThat(parents.appStoreVersion.id === latest.appStoreVersion.id, "Changed version");
+            for (const item of targets) await place(api, context, item.row, item.photos, true);
+        }
+        return;
+    }
     const edits = () => changes(api, parents);
     const tasks = await edits();
-    const context = photos.length && await screenshotTarget(api, photos);
-    async function screenshots(rows, apply) {
-        for (const item of rows.filter(t => t.type === "appStoreVersionLocalizations")) {
-            await place(api, context, item.row, photos.filter(p => p.locale === item.locale), apply);
-        }
-    }
-    if (context) await screenshots(tasks, false);
     for (const {locale, type, edit} of tasks) {
         console.log(locale, type, edit ? "missing " + Object.keys(edit.attributes).join(",") : "matches");
     }
@@ -300,7 +311,6 @@ async function reconcile(api, photos, write) {
     const verified = await edits();
     requireThat(verified.every(t => !t.edit), "Draft text not fully confirmed");
     console.log("Verified Son Sigorta iOS 1.0 draft text in tr and en-US");
-    if (context) await screenshots(verified, true);
 }
 
 async function main() {
