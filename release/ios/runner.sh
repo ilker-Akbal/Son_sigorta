@@ -307,6 +307,27 @@ play_phone() {
     if [[ -e "$trace_file" ]]; then
         cp "$trace_file" "$results/ads.txt"
         cat "$results/ads.txt"
+        python3 - "$results/ads.txt" <<'PY'
+from pathlib import Path
+import sys
+
+consent = False
+tracking_decided = False
+starts = 0
+for number, line in enumerate(Path(sys.argv[1]).read_text().splitlines(), 1):
+    if line.startswith("UMP canRequestAds="):
+        consent = line == "UMP canRequestAds=1"
+    if line.startswith("ATT settled "):
+        tracking_decided = line in ("ATT settled authorized", "ATT settled denied", "ATT settled restricted")
+    if line == "GMA start" or line == "banner ready" or line.startswith("ready "):
+        if not consent or not tracking_decided:
+            raise SystemExit(f"Ad SDK event before UMP and ATT decisions at trace line {number}: {line}")
+    if line == "GMA start":
+        starts += 1
+print(f"Ad permission ordering checked: {starts} SDK starts after resolved UMP and ATT.")
+if not starts:
+    print("No SDK start observed; permission ordering alone does not verify ad availability.")
+PY
         if [[ "${QA_DEVICE:-}" != pro-max-previews ]] && ! grep -q "^acknowledged" "$results/ads.txt"; then
             echo "::warning::No committed official rewarded ad on $label. Review SDK availability."
         fi
