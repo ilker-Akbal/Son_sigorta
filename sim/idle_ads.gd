@@ -20,6 +20,7 @@ var _placement := ""
 var _retry := {}
 var _banner := false
 var _height := 0
+var banner_bottom := 0
 var _retry_at := 0
 var rules: Dictionary
 
@@ -198,7 +199,9 @@ func poll(now: int) -> void:
 		match event.get("type"):
 			"banner":
 				var px := maxi(int(event.height), 0)
-				if not removed() and px != _height:
+				var bottom := maxi(int(event.get("bottom", 0)), 0)
+				if not removed() and (px != _height or bottom != banner_bottom):
+					banner_bottom = bottom
 					_height = px
 					banner_changed.emit(px)
 			"consent":

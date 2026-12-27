@@ -60,6 +60,17 @@ async function get(path, params = {}) {
     }
 }
 
+async function write(path, method, data) {
+    const url = new URL(path, origin);
+    if (url.origin !== origin || mode !== "review-remove-ads") fail("Unexpected metadata operation.");
+    const response = await fetch(url, {
+        method, headers: { Authorization: authorization, "Content-Type": "application/json" },
+        body: JSON.stringify({data}), redirect: "error", signal: AbortSignal.timeout(30000)
+    }).catch(() => null);
+    if (!response?.ok) fail("Remove Ads metadata " + method + " " + (response?.status || "network failure"));
+    return response.json();
+}
+
 async function list(path, params = {}) {
     let page = await get(path, { limit: 200, ...params });
     const rows = [...page.data];
@@ -336,6 +347,10 @@ async function main() {
     console.log("Confirmed Son Sigorta", app, bundle);
     if (mode === "distribution") return distribution();
     let build = await builds();
+    if (mode === "review-remove-ads") {
+        const {attachReview} = await import("./remove_ads_review.mjs");
+        return attachReview({env, build, source: base, get, write});
+    }
     if (mode === "processing") {
         for (let i = 0; i < 20 && build?.attributes.processingState !== "VALID"; i++) {
             await delay(30000);

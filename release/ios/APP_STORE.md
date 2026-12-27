@@ -1,71 +1,27 @@
-# Son Sigorta · iOS 1.0.0
+# Son Sigorta · App Store 1.0.0 · Idle V3.2
 
-Bu metinler App Store Connect’e aktarılmak üzere hazırlandı. Apple’daki ürün kayıtlarının durumu [ürün kataloğunda](../../IAP_PRODUCT_CATALOG.md) yer alır.
+Türkçe ve İngilizce mağaza açıklamaları, alt başlıklar, anahtar kelimeler, destek ve gizlilik bağlantıları için tek kaynak [idle_listing.json](idle_listing.json) dosyasıdır. [Ürün kataloğu](../../IAP_PRODUCT_CATALOG.md) satın alma kimliklerini ve onaylanmış baz fiyatları içerir. Uygulamadaki satın alma düğmeleri StoreKit’in bölgesel fiyatını gösterir.
 
-## Türkçe
+## Yeni mağaza kaydı
 
-### Alt başlık
+1. [iPhone iş akışında](README.md) `metadata-plan` seç. Mevcut alanları ve eksikleri canlı App Store Connect kaydıyla karşılaştır. Uygulama metinleri için `metadata-apply` seçilebilir. Görsel alanlarını boş bırakmak yalnız metin kontrolü veya güncellemesi yapar.
+2. Ekran görüntüleri için başarılı iPhone kabulünden `son-sigorta-app-store-iphone-<run>` arşivini indir. Sekmelerin, reklamların, ekran güvenli alanının ve yazıların görüntüyü kapatmadığını gözle denetle. Pro Max için `iphone-17-pro-max/tr/tr-cinar.png`, `tr/tr-plans.png` ve karşılık gelen İngilizce görseller kullanılır. Bunlar hazırlanmış ileri şehir kayıtlarından alınır.
+3. Görseller uygun olduğunda `capture_run` için kabul çalışma numarasını ve `capture_sha256` için arşivdeki `SHA256SUMS.txt` dosyasının SHA-256 özetini kullan. Önce `metadata-plan` sonucunu incele. Sonra aynı kaynak ve girdilerle `metadata-apply` seç.
+4. Reklamları Kaldır için ayrı `son-sigorta-iap-review-<run>-<attempt>` arşivindeki fiyat, etki ve geri yükleme yolunu gösteren gerçek mağaza görselini incele. `review-remove-ads` işlemine `capture_run`, bu kez doğrudan seçilen PNG’nin SHA-256 özeti ve işlenmiş yeni TestFlight build numarası verilir. Farklı bir görsel mevcutsa işlem onu silmeden durur.
+5. `apple-status` ile sonucu yeniden oku. App Privacy, reklamlar, yaş beyanı, destek bağlantıları, Sandbox satın alma ve geri yükleme, izinler ve dağıtım birimleri denetlenmeden App Review’a gönderme. Bu iş akışları inceleme başvurusu yapmaz.
 
-Dört mahalleye güç ver
+## Türkçe inceleme notu
 
-### Tanıtım metni
+Hesap açmak gerekmez. Çınar’da fırına elektrik verin. Kazandığınız parayla yeni bir işletmeyi bağlayın veya çalışan bir binaya dokunarak seviyesini yükseltin. Planlar düğmesi şebeke devrinden sonra kullanılabilen kalıcı yükseltmeleri listeler.
 
-Tramvayın kalkmasına saniyeler kaldı. Fırının siparişi de bitmek üzere. Hangi şalteri açık tutacaksın?
+Sağ üstteki dişliye dokunun ve Mağaza · Reklamları Kaldır seçeneğini açın. İlk kartın fiyatına dokunarak Apple onay ekranına geçin. Bu tek seferlik ürün alt banner ve otomatik tam ekran reklamları kapatır. İsteğe bağlı ödüllü reklamlar kalır. Aynı Apple hesabında mağazanın altındaki Satın almaları geri yükle düğmesi kalıcı satın alımları geri alır.
 
-### Açıklama
+Bakır ve Gece temaları görseldir. 250, 750 ve 2000 oyun parası paketleri ortak bakiyeye eklenir. Harcanmayan ücretli bakiye devir sonrasında korunur. Kullanılmış paketler geri yüklemeyle tekrar verilmez.
 
-Çınar Mahallesi’nde ilk ekmek siparişini yetiştir. Fırını çalıştırırken apartmana ne kadar güç ayırabilirsin? Tramvay kalkınca hangi binayı kısa bir süre bekleteceksin? Şalterlerin başında her karar bir sonraki işi etkiler.
+## App Review notes
 
-Pazar Yeri’nde yükleri A ve B hatları arasında paylaştır. Bataryayı yoğun saate sakla. İskele’de Son Feribot kalkmadan vinç işiyle buz ikmali için gereken enerjiyi hesapla. Sanayi Bölgesi’nde Vardiya Panosu’nu aç ve presle ısıl fırının ne zaman çalışacağını belirle.
+No game account is required. Power the bakery in Çınar. Use its earnings to connect another building or tap an active building to upgrade it. Plans lists the permanent upgrades available with prestige points.
 
-Her şebeke devrinde prestij kazanıp yeni ekipman planları aç. Dört finali tamamladığında Şebeke Ustası rozetini kazan ve istediğin mahalleye geri dön.
+Tap the gear at the upper right and open Shop · Remove Ads. Tap the localized price on the first card to open StoreKit. This one-time purchase removes the bottom banner and automatic full-screen ads. Rewarded videos remain optional. On the same Apple Account, use Restore purchases at the bottom of the shop to retrieve permanent purchases.
 
-Dört mahalleyi de ücretsiz ve çevrimdışı oynayabilirsin. Vardiyan cihazında kaydedilir. Türkçe ve İngilizce arasında geçiş yapabilir, yazıları büyütebilir, hareketi azaltabilir ve sesleri ayrı ayrı ayarlayabilirsin.
-
-Mağaza’da iki kalıcı hat teması ve ilk mahalle devrinden sonra açılan üç isteğe bağlı kasa paketi bulunur. Her paket seçtiğin mahalleye belirtilen miktarda oyun parası ekler. Satın alma ve tema geri yükleme için internet bağlantısı gerekir.
-
-### Anahtar sözcükler
-
-elektrik,şalter,enerji,batarya,tramvay,yönetim,çevrimdışı,simülasyon,strateji
-
-### İnceleme notu
-
-Hesap açmak gerekmez. Yeni Oyun’a dokunun ve Fırın kartıyla şalteri açın. Altı oyun saniyesi boyunca fırına güç verirseniz ilk sipariş 100 para kazandırır. Menü → Kaydet ve ana menüye dön, ardından Devam Et ile vardiyayı yeniden açabilirsiniz.
-
-Ana menüden veya Menü → Mağaza yoluyla Bakır ve Gece temalarını inceleyin. Temalar kalıcıdır. Birini satın aldıktan sonra Temayı kullan ile seçin. Aynı Apple hesabında Satın almaları geri yükle ile temaları geri alabilirsiniz.
-
-Kasa paketleri için Çınar’daki akşam sözleşmesini bitirin. Şebeke devri → Devri onayla ile Pazar Yeri’ne geçin. Mağaza’da 250, 750 veya 2000 Kasa Parası seçin. Hedef mahalleyi belirleyip ekrandaki eski ve yeni bakiyeyi kontrol edin. Satın al ile Apple onayını açın. Bu paketler tüketilir, prestij çarpanı uygulanmaz ve geri yüklemeyle yeniden verilmez.
-
-## English
-
-### Subtitle
-
-Power four neighborhoods
-
-### Promotional text
-
-The tram is about to leave and the bakery still has bread in the oven. Which switch will you keep on?
-
-### Description
-
-Start with the first bread order in Plane Tree District. How much power can you spare for the apartments while the bakery is running? When the tram pulls out, which building can wait a few seconds? Every switch changes the next decision.
-
-Split loads between feeders A and B in Market Square. Save your battery for rush hour. At the Harbor, budget enough energy for the crane and an ice delivery before the Last Ferry leaves. In the Industrial District, use the Shift Board to schedule the press and the heat oven.
-
-Earn prestige with each grid transfer and unlock equipment plans. Finish all four final contracts to earn the Grid Master badge and return to any district.
-
-Play all four districts for free, even offline. Your shift is saved on your device. Switch between Turkish and English, enlarge the text, reduce motion, and adjust sound effects and ambience separately.
-
-The Shop offers two permanent grid themes. Three optional credit packs unlock after your first district transfer. Each pack adds the stated amount to the district you choose. Purchases and theme restoration require an internet connection.
-
-### Keywords
-
-electricity,grid,battery,tram,management,offline,simulation,power,feeder,strategy
-
-### App Review notes
-
-No sign-in is required. For English, open Ayarlar, select English and tap Close. Tap New Game and switch on the Bakery. Keep it powered for six game seconds to earn 100 funds. Use Menu → Save and return to main menu, then Continue to resume.
-
-Open Shop from the main menu or the pause menu. Copper Grid Theme and Night Grid Theme are permanent cosmetic purchases. Select either to preview it. After purchase, tap Use theme. Restore purchases retrieves the permanent themes for the same Apple account.
-
-To unlock credit packs, complete the evening contract in Plane Tree District, then choose Grid transfer → Confirm transfer to open Market Square. In Shop, select 250, 750 or 2000 District Credits. Choose the receiving district and compare the current balance with the new balance. Tap Buy for Apple confirmation. Each consumable credits the chosen district once. Prestige does not multiply the amount. Restore purchases does not reissue credits.
+Copper and Night themes are cosmetic. The 250, 750 and 2000 credit packs add coins to the shared wallet. Unspent paid credits survive a prestige reset. Restoring purchases does not issue consumables again.

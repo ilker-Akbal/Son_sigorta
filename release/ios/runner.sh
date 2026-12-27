@@ -50,17 +50,28 @@ install_xcodegen() {
 }
 
 install_godot() {
-    local engine templates base installed
+    local engine templates base installed downloads template_sha
     base="https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable"
     engine=Godot_v4.7.2-stable_macos.universal.zip
     templates=Godot_v4.7.2-stable_export_templates.tpz
     installed="$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
-    mkdir -p "$tools" "$installed"
-    fetch "$base/$engine" c58a24e31d720be9d62f60cb5627c4e695fb72f21b0cfe1bc9ccaa9a3b3ba63e "$tools/$engine"
-    fetch "$base/$templates" f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011 "$tools/$templates"
-    ditto -x -k "$tools/$engine" "$tools"
-    unzip -p "$tools/$templates" templates/ios.zip > "$installed/ios.zip"
-    rm -- "$tools/$engine" "$tools/$templates"
+    downloads="$scratch/verified-godot"
+    template_sha=fd3280d10dc75356dded006f6f8813f40a5aebd32d128592b781256d8ffbdff4
+    mkdir -p "$tools" "$installed" "$downloads"
+    if [[ ! -f "$downloads/$engine" ]]; then
+        fetch "$base/$engine" c58a24e31d720be9d62f60cb5627c4e695fb72f21b0cfe1bc9ccaa9a3b3ba63e "$downloads/$engine"
+    fi
+    if [[ ! -f "$downloads/ios.zip" ]]; then
+        fetch "$base/$templates" f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011 "$tools/$templates"
+        unzip -p "$tools/$templates" templates/ios.zip > "$downloads/ios.zip"
+        rm -- "$tools/$templates"
+    fi
+    # Never execute cached data until both pinned archives verify. Keep only
+    # the iOS slice and the universal editor. Never cache a project or key.
+    printf '%s  %s\n' c58a24e31d720be9d62f60cb5627c4e695fb72f21b0cfe1bc9ccaa9a3b3ba63e "$downloads/$engine" \
+        "$template_sha" "$downloads/ios.zip" | shasum -a 256 -c -
+    ditto -x -k "$downloads/$engine" "$tools"
+    cp "$downloads/ios.zip" "$installed/ios.zip"
     test "$("$godot" --version)" = 4.7.2.stable.official.ed1daf0bf
 }
 
@@ -241,7 +252,7 @@ play_phone() {
         xcrun simctl terminate "$phone" "$bundle" >/dev/null 2>&1 || true
         python3 "$support" fixture "$container" "$scratch/fixtures/$language" | tee -a "$results/fixtures.txt"
         ui_test "$phone" "$label" "$method"
-        pngs "$label" "$method" "$width" "$height" "$results" "$language-away" "$language-upgrade" "$language-shop"
+        pngs "$label" "$method" "$width" "$height" "$results" "$language-away" "$language-offer" "$language-upgrade" "$language-shop"
         pngs "$label" "$method" "$width" "$height" "$captures/$language" "$language-cinar" "$language-plans"
         if grep -Fq "Localized Remove Ads price visible" "$evidence/$label-$method.log"; then
             pngs "$label" "$method" "$width" "$height" "$output/products/$label/$language" "$language-shop"

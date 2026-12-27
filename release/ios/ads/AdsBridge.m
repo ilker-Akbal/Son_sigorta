@@ -139,6 +139,14 @@ static void trace(NSString *line) {
 - (void)start {
     if (_started) return;
     _started = YES;
+#if TARGET_OS_SIMULATOR
+    // A second, isolated listing capture uses the actual no-fill layout.
+    // No test units, simulated ownership or synthetic callbacks in that run.
+    if ([NSProcessInfo.processInfo.environment[@"SON_CAPTURE_WITHOUT_ADS"] isEqualToString:@"1"]) {
+        trace(@"listing capture without ad requests");
+        return;
+    }
+#endif
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(activated:)
         name:UIApplicationDidBecomeActiveNotification object:nil];
     [self updateConsent];

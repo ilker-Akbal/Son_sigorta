@@ -41,6 +41,8 @@ def fetch(name, destination, simulator):
 def merge_manifest(root, manifest):
     # Xcode sees the static slices through -F. Preserve the signed SDK archives
     # untouched and include their declarations in the root privacy report.
+    if manifest.get("NSPrivacyTracking") or manifest.get("NSPrivacyTrackingDomains"):
+        raise ValueError("Review the tracking domains of the updated SDK")
     for group, key, array in (("NSPrivacyAccessedAPITypes", "NSPrivacyAccessedAPIType", "NSPrivacyAccessedAPITypeReasons"),
                               ("NSPrivacyCollectedDataTypes", "NSPrivacyCollectedDataType", "NSPrivacyCollectedDataTypePurposes")):
         items = root.setdefault(group, [])
@@ -60,11 +62,13 @@ def configure(project, frameworks, production):
     privacy = plistlib.loads(manifest_path.read_bytes())
     for framework in frameworks:
         merge_manifest(privacy, plistlib.loads((framework / "PrivacyInfo.xcprivacy").read_bytes()))
-    # No tracking authorization or IDFA requests. Personalization and publisher
-    # first-party ID are disabled before SDK start, even in distribution builds.
-    privacy["NSPrivacyTracking"] = False
-    for row in privacy.get("NSPrivacyCollectedDataTypes", []):
-        row["NSPrivacyCollectedDataTypeTracking"] = False
+    # Preserve upstream declarations, including Google's DeviceID tracking
+    # flag. Runtime restrictions are separate from SDK capability disclosures.
+    # Stop for review if a new SDK starts declaring its own tracking domains.
+    if not any(row.get("NSPrivacyCollectedDataTypeTracking") and
+               row["NSPrivacyCollectedDataType"] == "NSPrivacyCollectedDataTypeDeviceID"
+               for row in privacy["NSPrivacyCollectedDataTypes"]):
+        raise ValueError("Google DeviceID declaration missing from the assembled manifest")
     manifest_path.write_bytes(plistlib.dumps(privacy))
     path = project / "SonSigorta/SonSigorta-Info.plist"
     info = plistlib.loads(path.read_bytes())

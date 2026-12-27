@@ -2,7 +2,7 @@
 
 **Elektriği getir, işletmeleri büyüt, mahalleyi canlandır.**
 
-`feat/idle-rework` dalındaki V3.1, Godot 4.7.2 ile çalışır. Çınar, Pazar, İskele ve Sanayi aynı haritada 24 işletmeyi paylaşır. Yerel sürümde gerçek para mağazası kapalıdır.
+`feat/idle-rework` dalındaki V3.2, Godot 4.7.2 ile çalışır. Çınar, Pazar, İskele ve Sanayi aynı haritada 24 işletmeyi paylaşır. Windows’ta mobil ödemeler ve reklamlar kapalıdır. iOS’ta Ayarlar → Mağaza üzerinden kalıcı hakları geri yükleyebilirsin. [Destek](SUPPORT.md) · [Gizlilik](PRIVACY.md)
 
 ## Oynama
 
@@ -10,6 +10,10 @@
 - Haritayı sürükle. Fare tekerleği veya iki parmakla yakınlaştır. Sol üstteki yer adına dokununca şehrin tamamını görürsün. Alttaki yer imleri kamerayı taşır. Sağ üstteki güç göstergesi merkez panelini açar.
 - Binaya dokunduğunda açılan panelde alım miktarını seç. Kısa gösterilen tutarların tamamı **i** düğmesindedir. Seviye artışı ek güç tüketmez. Merkez dolduğunda bağlı binalar çalışmayı sürdürür.
 - Çınar'ın altı binasını bağla. Bir puan veya daha fazlası biriktiğinde **Prestij** ile şebekeyi devredebilirsin. **Planlar** üzerinden kalıcı gelir ve güç etkilerini alabilirsin.
+
+- Planlar aynı listede fiyat sırasıyla açılır. Genel gelir için ilk dört kademe 12, 90, 700 ve 5.000 puandır. Sonraki fiyat her alımda iki katına çıkar.
+- Bir mahallenin altı binasını 200. seviyeye ulaştır. Ortadaki temele dokunup anıtı oyun parasıyla inşa et. Bu yatırım devirden sonra kalır ve o mahallenin üretim hızını ikiye katlar.
+- Hediye videolarını izlemek isteğe bağlıdır. Reklamları Kaldır alt bant ve otomatik tam ekran reklamları kapatır. Harcanmamış ücretli kredi devirde kalır.
 
 ## Ekonomi ve kayıt
 
@@ -19,16 +23,19 @@
 - `sim/idle_money.gd` para ve puanları ondalık dizgelerle tam sayı olarak işler. `sim/idle_economy.gd` toplu teklifleri tekil fiyatların ön toplamından üretir. Son fiziksel aşama 200’dür. Gelir bonusları 50, 100, 200, 400, 600 ve sonraki her 200 seviyede devam eder.
 - Devirle verilen her puan otomatik gelir çarpanına 3 ekler. Puan harcamak bu gücü azaltmaz. `sim/idle_curves.gd` içindeki `threshold` ve `points` aynı dördüncü dereceden eşik ile tam sayılı tersini kullanır. `data/idle_points.json` sadece eski V3 hakları için okunur.
 - Üretim döngüsü bittiğinde kasa ve prestije uygun kazanç birlikte artar. Seviye veya plan satın alındığında eski oranla biriken tutar ve döngü evresi korunur. Oyunun kapalı olduğu sürenin en fazla sekiz saati ödenir.
-- `user://idle-v3-1/` iki kayıt yuvası kullanır. Geçişte önce V3, yoksa V2 kontrol edilir. Eski döneme ait süre eski oranla kapatılır. Kazanç ve o andaki puan hakkı bir kez sabitlenir. Eski bedellerle alınan planlar, harcanabilir ve bekleyen puanlar, kesirler, ayarlar ve satın alma hakları taşınır. Önceki kayıtlar değişmez.
+- `user://idle-v3-2/` iki kayıt yuvası kullanır. Geçişte önce V3.1, yoksa V3 ve V2 kontrol edilir. Eski döneme ait süre eski oranla kapatılır. Kazanç ve o andaki puan hakkı bir kez sabitlenir. Eski bedellerle alınan planlar, harcanabilir ve bekleyen puanlar, kesirler, ayarlar ve satın alma hakları taşınır. Önceki kayıtlar değişmez.
 - V2 yoksa V1 kaydı salt okunur. Eski para, seviyeler, ayarlar ve tema hakları kopyalanır. Bağlı binaları besleyecek en küçük merkez kurulur. V1 geçiş geliri prestije sayılmaz.
-- Sağlam V4 kampanyası varsa Ayarlar'da tek seferlik onaylı aktarım sunulur. Dil, ses, erişilebilirlik ayarları ve tema hakları taşınır. Eski kasa, kampanya ilerlemesi, işlem geçmişi ve bekleyen siparişler V4'te korunur. Gerçek para paketleri yeniden teslim edilmez.
+- Sağlam V4 kampanyası varsa Ayarlar'da tek seferlik onaylı aktarım sunulur. Dil, ses, erişilebilirlik ayarları ve tema hakları taşınır. Eski kasa, kampanya ilerlemesi, işlem geçmişi ve bekleyen siparişler V4'te korunur. Makbuzlar ile sipariş kayıtları taşınır. Yalnızca henüz teslim edilmemiş krediler ortak kasaya eklenir.
 
 ## Yerel doğrulama
 
-Windows'ta `Windows RC2` dışa aktarma ayarına çıkış yolu olarak `build/idle-v3-1/windows/SonSigorta.exe` verilir. V3 ayrı klasörde kalır. Aşağıdaki Godot betiklerini proje kökünde `godot --path . --script res://tests/<ad>.gd` ile çalıştırabilirsin. İlk üç betik için `--headless` kullanılabilir.
+Windows'ta `Windows RC2` dışa aktarma ayarına çıkış yolu olarak `build/idle-v3-2/windows/SonSigorta.exe` verilir. V3 ayrı klasörde kalır. Aşağıdaki Godot betiklerini proje kökünde `godot --path . --script res://tests/<ad>.gd` ile çalıştırabilirsin. İlk üç betik için `--headless` kullanılabilir.
 
 | Betik | Kapsam |
 | --- | --- |
+| `idle_ads` | Yalıtılmış sağlayıcı ile zamanlama, tekil ödeme ve kayıt kesintileri |
+| `idle_iap` | Yalıtılmış mağaza ile satın alma, geri yükleme, iade ve ortak kasa |
+| `idle_v32_ui` | Plan odağı, dört anıt, TR/EN büyük metin ve mağaza görünümü |
 | `idle_sim` | Döngüler, plan ve devir işlemleri, kayıt geçişi, kesintili yazma ve eski haklar |
 | `idle_curves` | Tam sayı eşikleri, tek yuvarlama, kesirli döngüler ve büyük puan bakiyeleri |
 | `idle_pacing` | Hızlandırılmış erken ve ileri ekonomi senaryoları |

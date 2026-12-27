@@ -84,9 +84,10 @@ final class AcceptanceTests: XCTestCase {
     }
 
     @MainActor
-    private func launch(_ language: String) throws -> GameScreen {
+    private func launch(_ language: String, listing: Bool = false) throws -> GameScreen {
         let screen = GameScreen(app: XCUIApplication())
         screen.app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "tr" ? "tr_TR" : "en_US"]
+        if listing { screen.app.launchEnvironment["SON_CAPTURE_WITHOUT_ADS"] = "1" }
         screen.app.launch()
         _ = try screen.wait("Idle game or offline dialog", for: 75) { frame in
             ["Prestij", "Prestige", "Planlar", "Plans", "Sen yokken", "While you were away"].contains {
@@ -153,7 +154,7 @@ final class AcceptanceTests: XCTestCase {
         session.clearTransactions()
         defer { session.clearTransactions() }
 
-        let screen = try launch(language)
+        var screen = try launch(language)
         let next = english ? "Continue" : "Devam"
         let plans = english ? "Plans" : "Planlar"
         let locate = english ? "Locate" : "Haritada bul"
@@ -165,12 +166,22 @@ final class AcceptanceTests: XCTestCase {
         try screen.tap(next, from: away, exact: false)
         settle()
         let city = try screen.waitFor(locate, in: 0.50...0.98, exact: false)
-        keep(city, as: "\(language)-cinar")
+        keep(city, as: "\(language)-offer")
         try screen.tap(locate, from: city, in: 0.50...0.98, exact: false)
         settle()
         let panel = try screen.waitFor(plans, in: 0...0.2, exact: false)
         keep(panel, as: "\(language)-upgrade")
-        try screen.tap(plans, from: panel, in: 0...0.2, exact: false)
+        // Use the same saved city and no-fill layout for the store screenshots.
+        screen.app.terminate()
+        settle(2)
+        screen = try launch(language, listing: true)
+        if let back = try screen.read().find(next, exact: false) {
+            screen.tap(x: back.x, y: back.y)
+        }
+        settle()
+        let map = try screen.waitFor(locate, in: 0.50...0.98, exact: false)
+        keep(map, as: "\(language)-cinar")
+        try screen.tap(plans, from: map, in: 0...0.2, exact: false)
         let listing = try screen.waitFor(heading, exact: false)
         keep(listing, as: "\(language)-plans")
         let title = try XCTUnwrap(listing.find(heading, exact: false))

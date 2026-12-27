@@ -217,6 +217,9 @@ func _layout() -> void:
 			top = safe.position.y * size.y / window.y
 			bottom = (window.y - safe.end.y) * size.y / window.y
 	if _banner_px > 0:
+		# In immersive Android the navigation bar can be hidden while a gesture strip remains.
+		if ads:
+			bottom = maxf(bottom, ads.banner_bottom * size.y / maxi(1, DisplayServer.window_get_size().y))
 		bottom += minf(size.y * 0.24, _banner_px * size.y / maxi(1, DisplayServer.window_get_size().y))
 	var usable := size.y - top - bottom
 	var factor := minf(size.x / 480, usable / 824)

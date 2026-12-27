@@ -14,6 +14,9 @@ on:
           - apple-status
           - testflight
           - owner-access
+          - review-remove-ads
+          - metadata-plan
+          - metadata-apply
         default: simulator
       mac_host:
         description: macOS runner architecture
@@ -26,6 +29,12 @@ on:
         description: iOS device CFBundleVersion
         type: string
         default: '5'
+      capture_run:
+        description: Reviewed simulator run ID for optional screenshot operations
+        type: string
+      capture_sha256:
+        description: SHA-256 of the reviewed shop PNG or listing SHA256SUMS.txt
+        type: string
 permissions:
   contents: read
 
@@ -56,6 +65,62 @@ jobs:
           else
             node release/ios/apple_status.mjs status
           fi
+
+  store-metadata:
+    if: contains(fromJSON('["review-remove-ads","metadata-plan","metadata-apply"]'), inputs.operation) && github.actor == 'ilker-Akbal' && github.ref == 'refs/heads/feat/idle-rework'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check idle store metadata locally
+        if: inputs.operation != 'review-remove-ads'
+        run: node release/ios/idle_metadata.mjs check
+      - name: Get the reviewed captures from this game revision
+        if: inputs.operation == 'review-remove-ads' || inputs.capture_run != '' || inputs.capture_sha256 != ''
+        env:
+          OPERATION: ${{ inputs.operation }}
+          CAPTURE_SHA256: ${{ inputs.capture_sha256 }}
+          GH_TOKEN: ${{ github.token }}
+          CAPTURE_RUN: ${{ inputs.capture_run }}
+        run: |
+          set -euo pipefail
+          [[ "$CAPTURE_RUN" =~ ^[1-9][0-9]+$ ]]
+          capture_sha="$(gh run view "$CAPTURE_RUN" --json event,headSha,headBranch,conclusion,workflowName | jq -er \
+            'select(.event=="workflow_dispatch" and .headBranch=="feat/idle-rework" and .conclusion=="success" and .workflowName=="Son Sigorta iPhone acceptance") | .headSha')"
+          [[ "$capture_sha" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$capture_sha" "$GITHUB_SHA"
+          git diff --quiet "$capture_sha" "$GITHUB_SHA" -- ui sim data art addons project.godot export_presets.cfg release/ios/ads release/ios/storekit release/ios/build.sh
+          [[ "$CAPTURE_SHA256" =~ ^[0-9A-Fa-f]{64}$ ]]
+          if [[ "$OPERATION" == review-remove-ads ]]; then
+            gh run download "$CAPTURE_RUN" -p "son-sigorta-iap-review-$CAPTURE_RUN-*" -D "$RUNNER_TEMP/iap-approval"
+          else
+            gh run download "$CAPTURE_RUN" -n "son-sigorta-app-store-iphone-$CAPTURE_RUN" -D "$RUNNER_TEMP/listing"
+            echo "SON_SIGORTA_LISTING_SCREENSHOTS=$RUNNER_TEMP/listing" >> "$GITHUB_ENV"
+            echo "SON_SIGORTA_LISTING_SHA256=$CAPTURE_SHA256" >> "$GITHUB_ENV"
+            SON_SIGORTA_LISTING_SCREENSHOTS="$RUNNER_TEMP/listing" SON_SIGORTA_LISTING_SHA256="$CAPTURE_SHA256" node release/ios/idle_metadata.mjs check
+          fi
+      - name: Check or apply only the requested Apple metadata
+        env:
+          OPERATION: ${{ inputs.operation }}
+          CAPTURE_SHA256: ${{ inputs.capture_sha256 }}
+          SON_SIGORTA_APPLE_TEAM_ID: ${{ vars.SON_SIGORTA_APPLE_TEAM_ID }}
+          SON_SIGORTA_IOS_BUILD: ${{ inputs.build_number }}
+          SON_SIGORTA_ASC_KEY_ID: ${{ secrets.SON_SIGORTA_ASC_KEY_ID }}
+          SON_SIGORTA_ASC_ISSUER_ID: ${{ secrets.SON_SIGORTA_ASC_ISSUER_ID }}
+          SON_SIGORTA_ASC_PRIVATE_KEY: ${{ secrets.SON_SIGORTA_ASC_PRIVATE_KEY }}
+        run: |
+          case "$OPERATION" in
+            review-remove-ads) node release/ios/apple_status.mjs review-remove-ads ;;
+            metadata-plan) node release/ios/idle_metadata.mjs plan ;;
+            metadata-apply) node release/ios/idle_metadata.mjs apply ;;
+            *) exit 2 ;;
+          esac
 
   storekit:
     if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'simulator' || inputs.operation == 'local-store')
@@ -94,8 +159,20 @@ jobs:
           fi
           bash release/ios/runner.sh inventory
           echo "toolchain=$(xcodebuild -version | awk '/Build version/ {print $3}')-$(xcrun --sdk iphonesimulator --show-sdk-build-version)" >> "$GITHUB_OUTPUT"
+      - name: Restore the pinned universal editor and iOS template
+        id: godot-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/son-sigorta-ios/verified-godot
+          key: son-godot-ios-4.7.2-c58a24e31d72-fd3280d10dc7
       - name: Verify and install Godot 4.7.2 and the UI test tools
         run: bash release/ios/runner.sh tools
+      - name: Cache checked Godot archives only
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/son-sigorta-ios/verified-godot
+          key: ${{ steps.godot-cache.outputs.cache-primary-key }}
       - name: Reuse the simulator adapter for this SDK and source
         id: adapter-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -117,7 +194,7 @@ jobs:
           key: ${{ steps.adapter-cache.outputs.cache-primary-key }}
       - name: Prepare the selected Godot scenarios
         run: bash release/ios/runner.sh godot
-      - name: Verify XCTest touch input, screenshot capture and PNG export
+      - name: Build the idle game XCTest harness and PNG encoder
         run: bash release/ios/runner.sh probe
       - name: Restore the matching Godot simulator libraries
         id: simulator-cache
@@ -175,8 +252,20 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Restore the pinned universal editor and iOS template
+        id: godot-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/son-sigorta-ios/verified-godot
+          key: son-godot-ios-4.7.2-c58a24e31d72-fd3280d10dc7
       - name: Install verified Godot and the device template
         run: bash release/ios/runner.sh godot-tools
+      - name: Cache checked Godot archives only
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/son-sigorta-ios/verified-godot
+          key: ${{ steps.godot-cache.outputs.cache-primary-key }}
       - name: Verify the release catalogue before device packaging
         run: python3 -B release/iap_catalog.py
       - name: Archive for an iPhone device

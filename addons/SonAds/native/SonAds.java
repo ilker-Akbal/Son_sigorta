@@ -61,6 +61,7 @@ public final class SonAds extends GodotPlugin {
     private InterstitialAd transition;
     private AdView banner;
     private int reportedHeight;
+    private int gestureInset;
     private boolean debug, started, destroyed, initialized, initializing, hasBanner;
     private boolean waitingForConsent;
     private int generation;
@@ -373,8 +374,10 @@ public final class SonAds extends GodotPlugin {
         if (automatic == enabled) return;
         automatic = enabled;
         ui.post(() -> {
-            if (!enabled) hideBanner();
-            else {
+            if (!enabled) {
+                reportedHeight = 0;
+                hideBanner();
+            } else {
                 layoutBanner();
                 fill();
             }
@@ -423,10 +426,11 @@ public final class SonAds extends GodotPlugin {
         AdSize size = AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(activity, dp);
         int height = size.getHeightInPixels(activity);
         if (height <= 0) return;
-        if (height != reportedHeight) {
+        if (height != reportedHeight || bottom != gestureInset) {
+            gestureInset = bottom;
             reportedHeight = height;
             try {
-                emit(new JSONObject().put("type", "banner").put("height", height));
+                emit(new JSONObject().put("type", "banner").put("height", height).put("bottom", bottom));
             } catch (JSONException impossible) {
                 throw new IllegalArgumentException(impossible);
             }
