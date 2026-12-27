@@ -1,6 +1,7 @@
 """Compile the ads adapter for exactly one Apple target before Xcode linking."""
 from hashlib import sha256
 from pathlib import Path
+import json
 import platform
 import plistlib
 import re
@@ -22,34 +23,110 @@ TRACKING_DESCRIPTIONS = {
 }
 
 
+def tracking_strings(data, description):
+    """Merge one key, preserving Godot's existing strings and their encoding."""
+    key = "NSUserTrackingUsageDescription"
+    try:
+        values = plistlib.loads(data)
+    except plistlib.InvalidFileException:
+        encoding, prefix, payload = "utf-8", b"", data
+        for marker, candidate in ((b"\xff\xfe", "utf-16-le"), (b"\xfe\xff", "utf-16-be"), (b"\xef\xbb\xbf", "utf-8")):
+            if data.startswith(marker):
+                encoding, prefix, payload = candidate, marker, data[len(marker):]
+                break
+        text = payload.decode(encoding)
+        # Tokenize comments and quoted strings so a key in a comment or value
+        # cannot be mistaken for a declaration. Godot emits OpenStep strings.
+        tokens = [match for match in re.finditer(
+            r'/\*.*?\*/|//[^\r\n]*|"(?:\\.|[^"\\])*"|[^\s=;{}]+|[=;{}]', text, re.S)
+            if not match.group().startswith(("/*", "//"))]
+        matches = [i for i, token in enumerate(tokens[:-1])
+                   if token.group() in (key, '"' + key + '"') and tokens[i + 1].group() == "="]
+        if len(matches) > 1:
+            raise ValueError("Duplicate tracking usage description")
+        entry = json.dumps(key) + " = " + json.dumps(description, ensure_ascii=False) + ";"
+        if matches:
+            i = matches[0]
+            if i + 3 >= len(tokens) or tokens[i + 3].group() != ";":
+                raise ValueError("Invalid tracking usage description entry")
+            text = text[:tokens[i].start()] + entry + text[tokens[i + 3].end():]
+        else:
+            position = tokens[-1].start() if tokens and tokens[0].group() == "{" and tokens[-1].group() == "}" else len(text)
+            text = text[:position] + "\n" + entry + "\n" + text[position:]
+        return prefix + text.encode(encoding)
+    if not isinstance(values, dict):
+        raise ValueError("InfoPlist.strings must contain a dictionary")
+    values[key] = description
+    fmt = plistlib.FMT_BINARY if data.startswith(b"bplist00") else plistlib.FMT_XML
+    return plistlib.dumps(values, fmt=fmt, sort_keys=False)
+
+
 def localize_tracking_description(project):
-    # Xcode copies a localized InfoPlist.strings variant group into the app
-    # before signing. Keep these resources separate from Godot's generated text.
+    # Godot already exports InfoPlist.strings and its Resources connection.
+    # Extend that variant group; a second group copies to the same app target.
     path = project / "SonSigorta.xcodeproj/project.pbxproj"
     text = path.read_text(encoding="utf-8")
-    identifiers = {name: sha256(("SonSigorta.ATT." + name).encode()).hexdigest()[:24].upper()
-                   for name in ("build", "group", "en", "tr")}
+
+    def field(body, name):
+        match = re.search(r'\b' + re.escape(name) + r'\s*=\s*("[^"]*"|[^;]+);', body)
+        return re.sub(r'/\*.*?\*/', '', match[1]).strip().strip('"') if match else None
+
+    def ids(body, name):
+        match = re.search(r'\b' + name + r'\s*=\s*\(([^)]*)\);', body, re.S)
+        if not match:
+            raise ValueError("Missing Xcode " + name)
+        return re.findall(r'\b[A-F0-9]{24}\b', re.sub(r'/\*.*?\*/', '', match[1], flags=re.S))
+
+    records = {match[1]: match for match in re.finditer(
+        r'([A-F0-9]{24})\s*(?:/\*[^*]*\*/\s*)?=\s*\{([^{}]*)\};', text)
+        if field(match[2], "isa")}
+    groups = [match for match in records.values() if field(match[2], "isa") == "PBXVariantGroup"
+              and field(match[2], "name") == "InfoPlist.strings"]
+    phases = [match for match in records.values() if field(match[2], "isa") == "PBXResourcesBuildPhase"]
+    if len(groups) != 1 or len(phases) != 1:
+        raise ValueError("Expected Godot's single InfoPlist.strings group and app resources phase")
+    group = groups[0]
+    resources = [field(records[value][2], "fileRef") for value in ids(phases[0][2], "files")]
+    if resources.count(group[1]) != 1:
+        raise ValueError("InfoPlist.strings must have one Resources connection")
+    if any(value != group[1] and value in records and
+           (field(records[value][2], "path") or "").endswith("InfoPlist.strings") for value in resources):
+        raise ValueError("Duplicate InfoPlist.strings resource outside Godot's variant group")
+
+    locales = {}
+    for identifier in ids(group[2], "children"):
+        body = records[identifier][2]
+        locale = field(body, "name")
+        if not locale or locale in locales or field(body, "isa") != "PBXFileReference":
+            raise ValueError("Invalid or duplicate InfoPlist.strings locale")
+        if field(body, "sourceTree") != "<group>" or field(body, "path") != f"{locale}.lproj/InfoPlist.strings":
+            raise ValueError("Unexpected Godot InfoPlist.strings locale path")
+        locales[locale] = project / f"SonSigorta/{locale}.lproj/InfoPlist.strings"
+
+    additions, children, outputs = [], [], []
     for locale, description in TRACKING_DESCRIPTIONS.items():
-        output = project / f"SonSigorta/Privacy/{locale}.lproj/InfoPlist.strings"
+        output = locales.get(locale, project / f"SonSigorta/{locale}.lproj/InfoPlist.strings")
+        if locale in locales and not output.is_file():
+            raise ValueError("Missing referenced InfoPlist.strings: " + locale)
+        if locale not in locales:
+            identifier = sha256(("SonSigorta.ATT.locale." + locale).encode()).hexdigest()[:24].upper()
+            if identifier in text:
+                raise ValueError("ATT locale identifier collision")
+            additions.append(f'\t\t{identifier} /* {locale} */ = {{isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = {locale}; path = {locale}.lproj/InfoPlist.strings; sourceTree = "<group>"; }};\n')
+            children.append(f'\t\t\t\t{identifier} /* {locale} */,')
+        outputs.append((output, tracking_strings(output.read_bytes() if output.exists() else b"", description)))
+    if additions:
+        marker = "/* End PBXFileReference section */"
+        if text.count(marker) != 1:
+            raise ValueError("Expected Godot's file reference section")
+        child_list = re.search(r'\bchildren\s*=\s*\(([^)]*)\);', group[2], re.S)
+        start, end = (group.start(2) + child_list.start(1), group.start(2) + child_list.end(1))
+        content = child_list[1].rstrip() + "\n" + "\n".join(children) + "\n\t\t\t"
+        text = text[:start] + content + text[end:]
+        text = text.replace(marker, "".join(additions) + marker, 1)
+    for output, data in outputs:
         output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_bytes(plistlib.dumps({"NSUserTrackingUsageDescription": description}))
-    marker = "/* Son Sigorta ATT localization */"
-    if marker in text:
-        return
-    if any(identifier in text for identifier in identifiers.values()):
-        raise ValueError("ATT resource identifier collision")
-    resources = list(re.finditer(r"isa = PBXResourcesBuildPhase;[\s\S]*?files = \(\s*", text))
-    if len(resources) != 1 or text.count("objects = {") != 1:
-        raise ValueError("Expected one app resources phase for ATT localization")
-    position = resources[0].end()
-    text = text[:position] + identifiers["build"] + " " + marker + ",\n\t\t\t\t" + text[position:]
-    objects = [
-        f'\t\t{identifiers["build"]} = {{isa = PBXBuildFile; fileRef = {identifiers["group"]}; }};',
-        f'\t\t{identifiers["group"]} = {{isa = PBXVariantGroup; children = ({identifiers["en"]}, {identifiers["tr"]},); name = InfoPlist.strings; sourceTree = "<group>"; }};',
-    ]
-    for locale in TRACKING_DESCRIPTIONS:
-        objects.append(f'\t\t{identifiers[locale]} = {{isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = {locale}; path = "SonSigorta/Privacy/{locale}.lproj/InfoPlist.strings"; sourceTree = SOURCE_ROOT; }};')
-    text = text.replace("objects = {", "objects = {\n" + "\n".join(objects), 1)
+        output.write_bytes(data)
     path.write_text(text, encoding="utf-8")
 
 
