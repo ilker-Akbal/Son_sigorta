@@ -19,7 +19,7 @@ export SON_SIGORTA_TEST_SAVE_DIR="$scratch/isolated-profile"
 touch "$root/build/.gdignore"
 
 select_phone() {
-    if [[ "${QA_DEVICE:-}" == pro-max ]] && grep -q '^iphone-17-pro-max' "$devices"; then
+    if [[ "${QA_DEVICE:-}" == pro-max* ]] && grep -q '^iphone-17-pro-max' "$devices"; then
         grep '^iphone-17-pro-max' "$devices" > "$scratch/selected.tsv"
         cp "$scratch/selected.tsv" "$devices"
     fi
@@ -250,30 +250,34 @@ play_phone() {
     fi
     save_proof "$phone" connected | tee "$results/connected.txt"
     pngs "$label" testFreshIdle "$width" "$height" "$results" fresh-tr connected-tr
-    ui_test "$phone" "$label" testResumeIdle
-    save_proof "$phone" resumed | tee "$results/resumed.txt"
-    pngs "$label" testResumeIdle "$width" "$height" "$results" resumed-tr
-    # The rewarded demo is never requested on a production build. Only a
-    # callback acknowledged by an actual V3.2 save counts as delivery.
-    if [[ -e "$trace_file" ]]; then
-        cp "$trace_file" "$results/ads-before-relaunch.txt"
-    fi
-    if [[ -e "$trace_file" ]] && grep -Fq "reward offline" "$trace_file"; then
-        pngs "$label" testResumeIdle "$width" "$height" "$results" native-presentation native-after
-        # XCTest terminates even if the SDK is still in front of the paused
-        # game. Reopen the same app container and let the native reward mailbox
-        # replay, without touching an ad, a close control or the save files.
-        if ! grep -q '^acknowledged' "$trace_file"; then
-            echo "Reopening the interrupted offline offer on the original profile."
-            xcrun simctl launch "$phone" "$bundle"
-            local end=$((SECONDS + 150))
-            until grep -q '^acknowledged' "$trace_file" || (( SECONDS >= end )); do sleep 2; done
-            cp "$trace_file" "$results/ads-replayed.txt"
-            xcrun simctl terminate "$phone" "$bundle" || true
+    if [[ "${QA_DEVICE:-}" == pro-max-previews ]]; then
+        echo "Preview run only. The fresh connection initialized a disposable save. Resume and reward not retested."
+    else
+        ui_test "$phone" "$label" testResumeIdle
+        save_proof "$phone" resumed | tee "$results/resumed.txt"
+        pngs "$label" testResumeIdle "$width" "$height" "$results" resumed-tr
+        # The rewarded demo is never requested on a production build. Only a
+        # callback acknowledged by an actual V3.2 save counts as delivery.
+        if [[ -e "$trace_file" ]]; then
+            cp "$trace_file" "$results/ads-before-relaunch.txt"
         fi
-        if ! save_proof "$phone" reward | tee "$results/reward.txt"; then
-            reward_failure=true
-            echo "::error::Offline callback received, but the isolated save did not claim it exactly once."
+        if [[ -e "$trace_file" ]] && grep -Fq "reward offline" "$trace_file"; then
+            pngs "$label" testResumeIdle "$width" "$height" "$results" native-presentation native-after
+            # XCTest terminates even if the SDK is still in front of the paused
+            # game. Reopen the same app container and let the native reward mailbox
+            # replay, without touching an ad, a close control or the save files.
+            if ! grep -q '^acknowledged' "$trace_file"; then
+                echo "Reopening the interrupted offline offer on the original profile."
+                xcrun simctl launch "$phone" "$bundle"
+                local end=$((SECONDS + 150))
+                until grep -q '^acknowledged' "$trace_file" || (( SECONDS >= end )); do sleep 2; done
+                cp "$trace_file" "$results/ads-replayed.txt"
+                xcrun simctl terminate "$phone" "$bundle" || true
+            fi
+            if ! save_proof "$phone" reward | tee "$results/reward.txt"; then
+                reward_failure=true
+                echo "::error::Offline callback received, but the isolated save did not claim it exactly once."
+            fi
         fi
     fi
     if [[ "$label" == iphone-17-pro ]]; then
@@ -301,7 +305,7 @@ play_phone() {
     if [[ -e "$trace_file" ]]; then
         cp "$trace_file" "$results/ads.txt"
         cat "$results/ads.txt"
-        if ! grep -q "^acknowledged" "$results/ads.txt"; then
+        if [[ "${QA_DEVICE:-}" != pro-max-previews ]] && ! grep -q "^acknowledged" "$results/ads.txt"; then
             echo "::warning::No committed official rewarded ad on $label. Review SDK availability."
         fi
     else
@@ -348,7 +352,11 @@ game() {
         (cd "$store" && find . -name '*.png' -exec shasum -a 256 {} + | sort -k 2 > SHA256SUMS.txt)
     fi
     [[ "$reward_failure" == false ]] || return 1
-    printf '%s\n' 'Idle app launch, resume and capture completed. Inspect ad, store and fixture evidence separately.' >> "$GITHUB_STEP_SUMMARY"
+    if [[ "${QA_DEVICE:-}" == pro-max-previews ]]; then
+        echo 'Preview only. Fresh connection and TR/EN captures completed. No resume or reward replay.' >> "$GITHUB_STEP_SUMMARY"
+    else
+        echo 'Idle app launch, resume and capture completed. Inspect ad, store and fixture evidence separately.' >> "$GITHUB_STEP_SUMMARY"
+    fi
 }
 
 case "${1:-}" in

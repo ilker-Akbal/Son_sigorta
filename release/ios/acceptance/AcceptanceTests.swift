@@ -51,7 +51,11 @@ private struct GameScreen {
     func wait(_ description: String, for seconds: TimeInterval = 12, until matches: (Frame) -> Bool) throws -> Frame {
         let deadline = Date(timeIntervalSinceNow: seconds)
         var current = try read()
-        while !matches(current) && Date() < deadline {
+        // One Vision pass on a cold Intel simulator can exceed the timeout
+        // while reading a frame captured before the previous tap was drawn.
+        var reads = 1
+        while !matches(current) && (reads < 2 || Date() < deadline) {
+            reads += 1
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
             current = try read()
         }
@@ -186,11 +190,28 @@ final class AcceptanceTests: XCTestCase {
         keep(listing, as: "\(language)-plans")
         let title = try XCTUnwrap(listing.find(heading, exact: false))
         screen.tap(x: 0.886, y: title.y)
-        let board = try screen.waitFor(plans, in: 0...0.2, exact: false)
-        let tab = try XCTUnwrap(board.find(plans, in: 0...0.2, exact: false))
-        screen.tap(x: 0.93, y: tab.y)
+        let board = try screen.wait("Back on city after closing plans", for: 45) {
+            $0.find(plans, in: 0...0.15) != nil && $0.find(heading, exact: false) == nil &&
+            $0.find(locate, in: 0.5...0.99, exact: false) != nil
+        }
+        let tab = try XCTUnwrap(board.find(plans, in: 0...0.15))
         let item = english ? "Remove Ads" : "Reklamları Kaldır"
-        try screen.tap(item, exact: false)
+        let settings = english ? "Settings" : "Ayarlar"
+        screen.tap(x: 0.93, y: tab.y)
+        settle(2)
+        // Retry a lost tap only if the same unobstructed map is still present.
+        let afterGear = try screen.read()
+        if afterGear.find(item, exact: false) == nil && afterGear.find(settings, exact: false) == nil &&
+            afterGear.find(locate, in: 0.5...0.99, exact: false) != nil &&
+            afterGear.find(plans, in: 0...0.15) != nil && afterGear.find(heading, exact: false) == nil {
+            screen.tap(x: 0.93, y: tab.y)
+            settle(2)
+        }
+        let options = try screen.wait("Shop in settings", for: 45) {
+            $0.find(item, in: 0.20...0.50, exact: false) != nil
+        }
+        try screen.tap(item, from: options, in: 0.20...0.50, exact: false)
+        settle(2)
         let shop = try screen.waitFor(english ? "Restore purchases" : "geri yükle", in: 0.55...0.97, exact: false)
         let deadline = Date(timeIntervalSinceNow: 18)
         var frame = shop
