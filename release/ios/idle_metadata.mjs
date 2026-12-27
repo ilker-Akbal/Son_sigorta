@@ -105,7 +105,8 @@ function approvedImages() {
 
 function ownerClient() {
     requireThat(env.SON_SIGORTA_APPLE_TEAM_ID === "4WNJT722WH" &&
-        env.GITHUB_REPOSITORY === "ilker-Akbal/Son_sigorta" && env.GITHUB_REF === "refs/heads/feat/idle-rework" &&
+        env.GITHUB_REPOSITORY === "ilker-Akbal/Son_sigorta" &&
+        ["refs/heads/feat/idle-rework", "refs/heads/release/idle-store-146"].includes(env.GITHUB_REF) &&
         env.GITHUB_EVENT_NAME === "workflow_dispatch" && env.GITHUB_ACTOR === "ilker-Akbal" &&
         env.GITHUB_TRIGGERING_ACTOR === env.GITHUB_ACTOR, "Expected owner dispatch on the idle branch");
     requireThat(env.SON_SIGORTA_ASC_ISSUER_ID && env.SON_SIGORTA_ASC_KEY_ID, "Missing API configuration");

@@ -16,6 +16,7 @@ on:
           - app-store
           - owner-access
           - review-remove-ads
+          - review-iap-images
           - metadata-plan
           - metadata-apply
         default: simulator
@@ -42,7 +43,7 @@ on:
         description: Reviewed simulator run ID for optional screenshot operations
         type: string
       capture_sha256:
-        description: SHA-256 of the reviewed shop PNG or listing SHA256SUMS.txt
+        description: SHA-256 of the reviewed shop PNG or listing/product SHA256SUMS.txt
         type: string
 permissions:
   contents: read
@@ -76,9 +77,9 @@ jobs:
           fi
 
   store-metadata:
-    if: contains(fromJSON('["review-remove-ads","metadata-plan","metadata-apply"]'), inputs.operation) && github.actor == 'ilker-Akbal' && contains(fromJSON('["refs/heads/feat/idle-rework","refs/heads/release/idle-store-146"]'), github.ref)
+    if: contains(fromJSON('["review-remove-ads","review-iap-images","metadata-plan","metadata-apply"]'), inputs.operation) && github.actor == 'ilker-Akbal' && contains(fromJSON('["refs/heads/feat/idle-rework","refs/heads/release/idle-store-146"]'), github.ref)
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
@@ -88,10 +89,10 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Check idle store metadata locally
-        if: inputs.operation != 'review-remove-ads'
+        if: inputs.operation != 'review-remove-ads' && inputs.operation != 'review-iap-images'
         run: node release/ios/idle_metadata.mjs check
       - name: Get the reviewed captures from this game revision
-        if: inputs.operation == 'review-remove-ads' || inputs.capture_run != '' || inputs.capture_sha256 != ''
+        if: inputs.operation == 'review-remove-ads' || inputs.operation == 'review-iap-images' || inputs.capture_run != '' || inputs.capture_sha256 != ''
         env:
           OPERATION: ${{ inputs.operation }}
           CAPTURE_SHA256: ${{ inputs.capture_sha256 }}
@@ -107,7 +108,7 @@ jobs:
           git merge-base --is-ancestor "$capture_sha" "$GITHUB_SHA"
           git diff --quiet "$capture_sha" "$GITHUB_SHA" -- ui sim data art addons project.godot export_presets.cfg release/ios/ads release/ios/storekit release/ios/build.sh
           [[ "$CAPTURE_SHA256" =~ ^[0-9A-Fa-f]{64}$ ]]
-          if [[ "$OPERATION" == review-remove-ads ]]; then
+          if [[ "$OPERATION" == review-remove-ads || "$OPERATION" == review-iap-images ]]; then
             gh run download "$CAPTURE_RUN" -p "son-sigorta-iap-review-$CAPTURE_RUN-*" -D "$RUNNER_TEMP/iap-approval"
           else
             gh run download "$CAPTURE_RUN" -n "son-sigorta-app-store-iphone-$CAPTURE_RUN" -D "$RUNNER_TEMP/listing"
@@ -127,6 +128,7 @@ jobs:
         run: |
           case "$OPERATION" in
             review-remove-ads) node release/ios/apple_status.mjs review-remove-ads ;;
+            review-iap-images) node release/ios/apple_status.mjs review-iap-images ;;
             metadata-plan) node release/ios/idle_metadata.mjs plan ;;
             metadata-apply) node release/ios/idle_metadata.mjs apply ;;
             *) exit 2 ;;

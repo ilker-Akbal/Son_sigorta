@@ -1,4 +1,4 @@
-// Only owner beta access and the guarded Remove Ads review attachment can write. Do not log Apple bodies or personal data.
+// Only owner beta access and guarded IAP screenshot attachments can write. Do not log Apple bodies or personal data.
 import { createPrivateKey, sign, X509Certificate } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
@@ -62,12 +62,24 @@ async function get(path, params = {}) {
 
 async function write(path, method, data) {
     const url = new URL(path, origin);
-    if (url.origin !== origin || mode !== "review-remove-ads") fail("Unexpected metadata operation.");
+    const type = "inAppPurchaseAppStoreReviewScreenshots";
+    const collection = "/v1/" + type;
+    const resource = new RegExp("^" + collection + "/[A-Za-z0-9_-]+$").test(path);
+    const allowed = (method === "POST" && path === collection && data?.type === type &&
+            Object.keys(data.attributes || {}).sort().join() === "fileName,fileSize") ||
+        (method === "PATCH" && resource && data?.type === type && path === collection + "/" + data.id &&
+            Object.keys(data.attributes || {}).sort().join() === "sourceFileChecksum,uploaded") ||
+        (method === "DELETE" && resource && data === undefined);
+    if (url.origin !== origin || url.pathname !== path ||
+        !["review-remove-ads", "review-iap-images"].includes(mode) || !allowed) {
+        fail("Only the selected IAP screenshot resource may be changed.");
+    }
     const response = await fetch(url, {
         method, headers: { Authorization: authorization, "Content-Type": "application/json" },
-        body: JSON.stringify({data}), redirect: "error", signal: AbortSignal.timeout(30000)
+        body: data && JSON.stringify({data}), redirect: "error", signal: AbortSignal.timeout(30000)
     }).catch(() => null);
-    if (!response?.ok) fail("Remove Ads metadata " + method + " " + (response?.status || "network failure"));
+    if (!response?.ok) fail("IAP screenshot " + method + " " + (response?.status || "network failure"));
+    if (response.status === 204) return {data:null};
     return response.json();
 }
 
@@ -347,9 +359,9 @@ async function main() {
     console.log("Confirmed Son Sigorta", app, bundle);
     if (mode === "distribution") return distribution();
     let build = await builds();
-    if (mode === "review-remove-ads") {
-        const {attachReview} = await import("./remove_ads_review.mjs");
-        return attachReview({env, build, source: base, get, write});
+    if (mode === "review-remove-ads" || mode === "review-iap-images") {
+        const {attachReview, attachProductReviews} = await import("./remove_ads_review.mjs");
+        return (mode === "review-iap-images" ? attachProductReviews : attachReview)({env, build, source: base, get, write});
     }
     if (mode === "processing") {
         for (let i = 0; i < 20 && build?.attributes.processingState !== "VALID"; i++) {

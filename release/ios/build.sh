@@ -86,6 +86,9 @@ if [[ "$sdk" == iphonesimulator && -n "${SON_SIGORTA_BUILT_SIM_STOREKIT:-}" ]]; 
 else
     store_mode=default
     if [[ "$mode" == testflight || "$mode" == app-store || "$mode" == device-archive || "$mode" == archive ]]; then
+        # This flag enables native iphoneos checkout; it does not select a
+        # StoreKit environment. Apple selects Sandbox/TestFlight/production.
+        # Local StoreKit configuration is compiled only for simulator tests.
         store_mode=testflight
     fi
     python3 "$root/release/ios/storekit/build.py" "$plugin" "$sdk" "$store_mode"
