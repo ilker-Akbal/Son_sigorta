@@ -2,23 +2,38 @@
 
 **Elektriği getir, işletmeleri büyüt, mahalleyi canlandır.**
 
-`feat/idle-rework` dalı Godot 4.7.2 ile Çınar, Pazar, İskele ve Sanayi’deki 24 binayı tek kasada birleştirir. Merkez yeni bağlantılar için kapasite sağlar. Bina seviyeleri gücü değiştirmez. Kalıcı planlar prestij puanıyla alınır. Bu yerel sürümde gerçek para mağazası kapalıdır.
+`feat/idle-rework` dalındaki V3, Godot 4.7.2 ile çalışır. Çınar, Pazar, İskele ve Sanayi aynı haritada 24 işletmeyi paylaşır. Yerel sürümde gerçek para mağazası kapalıdır.
+
+## Oynama
+
+- Fırına dokunup ücretsiz elektriği bağla. Dört saniyede bir 8 para gelir. İlk yükseltmeyi ikinci ödemede alabilirsin.
+- Haritayı sürükle. Fare tekerleği veya iki parmakla yakınlaştır. Sol üstteki yer adına dokununca şehrin tamamını görürsün. Alttaki yer imleri kamerayı taşır. Sağ üstteki güç göstergesi merkez panelini açar.
+- Binaya dokunduğunda açılan panelde alım miktarını seç. Kısa gösterilen tutarların tamamı **i** düğmesindedir. Seviye artışı ek güç tüketmez. Merkez dolduğunda bağlı binalar çalışmayı sürdürür.
+- Çınar'ın altı binasını bağla. Bir puan veya daha fazlası biriktiğinde **Prestij** ile şebekeyi devredebilirsin. **Planlar** üzerinden kalıcı gelir ve güç etkilerini alabilirsin.
 
 ## Ekonomi ve kayıt
 
-- Giriş sahnesi `ui/idle.tscn`, tek ekonomi tablosu `data/idle.json`, TR/EN metinleri `data/strings.json` ve `data/idle_strings.json` içindedir.
-- Bağlantı ve merkez bedelleri, tekil seviye ücretleri ve prestij eşikleri ondalık dizgelerdir. `sim/idle_money.gd` tutarları tam sayıyla işler. `sim/idle_economy.gd` tekil fiyatların ön toplamından toplu teklif üretir. Gelir, seviye ve planlardan yeniden hesaplanır.
-- `user://idle-v2/` kasayı, toplam uygun üretimi, puanları, planları ve son işlenen zamanı iki kayıt yuvasında tutar. Kasa ile toplam üretimin binde birlik kesirleri ayrı saklanır. Kayıt onayı gelmeden bağlantı, plan, devir veya çevrimdışı ödeme yayımlanmaz.
-- İlk geçişte `user://idle-v1/` salt okunur. Eski para, seviyeler, ayarlar ve tema hakları kopyalanır. Bağlı binaları besleyecek en küçük merkez kurulur. Son V1 çevrimdışı dönemi eski gelirle en fazla sekiz saat üzerinden kapatılır. Alınan bakiye ve geçiş geliri prestije sayılmaz.
-- Aynı uygulama dizininde sağlam V4 kampanyası varsa Ayarlar’da tek seferlik onaylı aktarım sunulur. Dil, ses, erişilebilirlik ve tema hakları taşınır. Eski kasa, kampanya ilerlemesi, işlem geçmişi ve bekleyen siparişler V4’te korunur. Gerçek para paketleri yeniden teslim edilmez.
+- Giriş sahnesi `ui/idle.tscn`, oyun verileri `data/idle.json`, TR/EN metinleri `data/strings.json` ve `data/idle_strings.json` içindedir.
+- `sim/idle_money.gd` tam tutarları ondalık dizgelerle işler. `sim/idle_economy.gd` tekil fiyatların ön toplamından toplu teklif üretir. 200 son fiziksel aşamadır. `sim/idle_curves.gd` daha sonraki gelir, bedel ve puan eşiklerini gerektiğinde genişletir. `data/idle_points.json` ilk 512 eşiğin önbelleğidir.
+- Üretim döngüsü bittiğinde kasa ve prestije uygun kazanç birlikte artar. Seviye veya plan satın alındığında eski oranla biriken tutar ve döngü evresi korunur. Oyunun kapalı olduğu sürenin en fazla sekiz saati ödenir.
+- `user://idle-v3/` iki kayıt yuvası kullanır. V2 kaydı varsa son V2 aralığı önceki kuralla kapatılır. Kazanç ve o andaki puan hakkı bir kez sabitlenir. Eski planlar eski bedelleriyle, harcanabilir ve bekleyen puanlar, kesirler, ayarlar ve satın alma haklarıyla taşınır. V2 dosyaları değişmez.
+- V2 yoksa V1 kaydı salt okunur. Eski para, seviyeler, ayarlar ve tema hakları kopyalanır. Bağlı binaları besleyecek en küçük merkez kurulur. V1 geçiş geliri prestije sayılmaz.
+- Sağlam V4 kampanyası varsa Ayarlar'da tek seferlik onaylı aktarım sunulur. Dil, ses, erişilebilirlik ayarları ve tema hakları taşınır. Eski kasa, kampanya ilerlemesi, işlem geçmişi ve bekleyen siparişler V4'te korunur. Gerçek para paketleri yeniden teslim edilmez.
 
 ## Yerel doğrulama
 
-- Windows çıktısı için `Windows RC2` ayarına `build/idle-v2/windows/SonSigorta.exe` yolu verilir. Önceki paketin klasörü korunur.
-- `godot --headless --path . --script res://tests/idle_sim.gd` izole profillerde kayıt, işlem, büyük para ve saat davranışlarını sınar.
-- `godot --path . --script res://tests/idle_ui.gd -- --districts` normal düğmelerle devir ve dört bölgeyi sınar. Bekleme süresi hızlandırılır. Sonuna `--screens=<mutlak-dizin>` eklenerek ekranlar kaydedilebilir.
-- `python -B tests/idle_reference.py --reference-dir <eklerin-bulunduğu-dizin>` iki referans JSON ile tüm fiyatları, eşikleri ve dört senaryonun olaylarını karşılaştırır. Dizin verilmezse tablolar ve hesap kuralları yine doğrulanır.
-- Referans senaryoları sıfır karar süresi kabul eder ve oturum bitiminde kesri aşağı yuvarlar. Oyun kesirleri korur. Öneriler ilk alınabilir adımı gösterir. Yaklaşık 12 saniyelik mevcut gelirle erişilebilecek çoklu seviyeler tek öneride toplanabilir. Bu seçim fiyatları değiştirmez.
+Windows'ta `Windows RC2` dışa aktarma ayarına çıkış yolu olarak `build/idle-v3/windows/SonSigorta.exe` verilir. V2 ayrı klasörde kalır. Aşağıdaki Godot betiklerini proje kökünde `godot --path . --script res://tests/<ad>.gd` ile çalıştırabilirsin. İlk üç betik için `--headless` kullanılabilir.
+
+| Betik | Kapsam |
+| --- | --- |
+| `idle_sim` | Döngüler, plan ve devir işlemleri, kayıt geçişi, kesintili yazma ve eski haklar |
+| `idle_curves` | 24 bina, 200 sonrası fiyatlar ve genişleyen puan eşikleri |
+| `idle_pacing` | Hızlandırılmış erken ve ileri ekonomi senaryoları |
+| `idle_ui` | Normal düğmeler ve harita girişleriyle izole kayıtlı akış. Görüntü almak için `-- --screens=<mutlak-dizin>` eklenir |
+| `idle_stages` | 96 bina görünümü ve ödeme hareketleri. Grafik sürücüsü ve `-- --screens=<mutlak-dizin>` gerekir |
+| `idle_city_perf` | 24 aktif binalı harita. `--resolution 480x854 --disable-vsync --fixed-fps 60` ile iki kamera görünümünü karşılaştırır |
+
+`python -B tests/idle_points.py` başlangıç eşiklerini bağımsız olarak doğrular. `--write` tabloyu yeniden üretir. `tests/idle_reference.py` eski V2 referansını korur. Sürekli gelirle hesaplanan eski satın alma süreleri V3 döngüleri için kabul ölçütü değildir.
 
 ## Önceki kampanya ve yayın belgeleri
 

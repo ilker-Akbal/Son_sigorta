@@ -1,7 +1,8 @@
 extends Control
-## The illustration and its hit targets share one coordinate system.
-## Visual time never feeds back into production.
+## A single clipped world. The map owns gestures; only a completed short,
+## single-pointer tap can emit a selection. No business handles clicks directly.
 signal selected(id: String)
+signal region_changed(id: String)
 
 const Street = preload("res://ui/idle_street.gd")
 const Building = preload("res://ui/idle_building.gd")
@@ -9,129 +10,292 @@ const Style = preload("res://ui/idle_style.gd")
 const Paint = preload("res://ui/palette.gd")
 const Session = preload("res://sim/idle_session.gd")
 const Words = preload("res://ui/words.gd")
-const FRAME := Vector2(480, 600)
+const TAP_SLOP := 9.0
+const CLOSE_ZOOM := 1.48
+const LABEL_ZOOM := 0.67
 
 var world := Control.new()
 var street := Street.new()
 var plots := {}
-var pointer: Panel
-var centre := Button.new()
-var _float: Tween
+var centre := Control.new()
+var zoom := 0.84
+var district := "cinar"
+var _station_tag: Label
+var _selection := ""
+var _goal := ""
+var _session: Session
+var _words: Words
+var _names: Dictionary
+var _pointers := {}
+var _origin := Vector2.ZERO
+var _tap := ""
+var _moving := false
+var _placed := false
+var _still := false
+var _min_zoom := 0.3
 
 
 func _init() -> void:
 	clip_contents = true
+	mouse_force_pass_scroll_events = false
+	mouse_default_cursor_shape = CURSOR_DRAG
+	world.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(world)
-	world.size = FRAME
+	world.size = Street.FRAME
 	world.add_child(street)
-	street.size = FRAME
+	street.size = Street.FRAME
+	street.energized.connect(_energized)
+	centre.mouse_filter = MOUSE_FILTER_IGNORE
 	world.add_child(centre)
-	centre.name = "Centre"
-	centre.mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	centre.pressed.connect(selected.emit.bind("centre"))
-	Style.place(centre, 219, 255, 42, 76)
-	for state in ["normal", "pressed", "hover"]:
-		centre.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-	centre.add_theme_stylebox_override("focus", Paint.box(Color.TRANSPARENT, 12, Style.PAPER, 2))
-	resized.connect(func(): world.scale = size / FRAME)
+	centre.position = Street.PLANT.position
+	centre.size = Street.PLANT.size
+	var plaque := Style.plate(centre, Style.INK, 15, Style.GOLD, 2)
+	Style.place(plaque, 93, centre.size.y - 32, 196, 32)
+	_station_tag = Style.label(plaque, "", 16, Style.PAPER, true, HORIZONTAL_ALIGNMENT_CENTER)
+	Style.place(_station_tag, 6, 0, 184, 32)
+	resized.connect(_resize)
 
 
-func _add_plot(id: String, index: int) -> void:
-	var area := Button.new()
+func _resize() -> void:
+	if not size.x or not size.y:
+		return
+	_min_zoom = minf(size.x / Street.FRAME.x, size.y / Street.FRAME.y)
+	if not _placed:
+		_placed = true
+		bookmark("cinar")
+	else:
+		_set_camera(world.position, zoom)
+
+
+func _plot(id: String, index: int) -> void:
+	var area := Control.new()
+	area.mouse_filter = MOUSE_FILTER_IGNORE
 	area.name = id
-	area.mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	area.pressed.connect(selected.emit.bind(id))
-	for state in ["normal", "pressed", "hover"]:
-		area.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-	area.add_theme_stylebox_override("focus", Paint.box(Color.TRANSPARENT, 16, Style.PAPER, 0 if OS.has_feature("mobile") else 2))
 	world.add_child(area)
-	Style.place(area, 31 + 230 * (index % 2), 48 + 172 * floori(index / 2.0), 188, 150)
+	area.position = Street.PLOTS[index]
+	area.size = Vector2(188, 150)
 	var art := Building.new()
 	area.add_child(art)
 	Style.place(art, 0, 0, 188, 122)
+	art.cache_art(index)
 	art.pivot_offset = Vector2(94, 116)
 	var tag := Style.plate(area, Style.INK, 16)
-	var title := Style.label(tag, "", 16, Style.PAPER, true, HORIZONTAL_ALIGNMENT_CENTER)
+	var title := Style.label(tag, "", 17, Style.PAPER, true, HORIZONTAL_ALIGNMENT_CENTER)
 	var chip := Style.plate(tag, Style.GOLD, 12)
 	var number := Style.label(chip, "", 15, Style.INK, true, HORIZONTAL_ALIGNMENT_CENTER)
 	var lock := Style.mark(tag, "lock", Style.DIM)
 	var bolt := Style.mark(tag, "bolt")
-	plots[id] = {"area": area, "art": art, "tag": tag, "title": title, "chip": chip, "number": number, "lock": lock, "bolt": bolt}
+	var pin := Style.plate(area, Style.GOLD, 18, Style.INK, 2)
+	Style.place(pin, 76, -20, 36, 36)
+	Style.place(Style.mark(pin, "bolt", Style.INK), 6, 5, 24, 24)
+	plots[id] = {"area": area, "art": art, "tag": tag, "title": title, "chip": chip, "number": number, "lock": lock, "bolt": bolt, "pin": pin, "index": index}
 
 
-func present(session: Session, words: Words, names: Dictionary, theme: String, district: String, ids: Array, goal: String) -> void:
-	var still: bool = session.state.settings.reduced_motion
-	street.present(ids.map(session.stage), still, theme, district, session.state.centre)
-	centre.accessibility_name = words.text("idle_centre")
-	for key in plots:
-		if key not in ids and plots[key].area.visible:
-			plots[key].area.hide()
-			plots[key].art.present(key, session.stage(key), session.level(key) > 0, true, words.language)
-	for i in ids.size():
-		var id: String = ids[i]
+func present(game: Session, words: Words, names: Dictionary, theme: String, active: String, goal: String, new_link := "") -> void:
+	_session = game
+	_words = words
+	_names = names
+	_selection = active
+	_goal = goal
+	_still = game.state.settings.reduced_motion
+	street.present(game.ids.map(game.stage), _still, theme, game.capacity())
+	if new_link:
+		street.connect_branch(game.ids.find(new_link))
+	Style.fit(_station_tag, words.text("idle_centre") + "   ·   " + str(game.capacity()) + " " + words.text("idle_power"))
+	_station_tag.get_parent().add_theme_stylebox_override("panel", Paint.box(Style.INK, 15, Style.GOLD if active == "centre" or goal == "centre" else Style.MINT, 2))
+	for i in game.ids.size():
+		var id := game.ids[i]
 		if not plots.has(id):
-			_add_plot(id, i)
-		var plot: Dictionary = plots[id]
-		var level := session.level(id)
-		var lit := level > 0
-		var locked := not session.unlocked(id)
-		plot.area.show()
-		plot.art.present(id, session.stage(id), lit, still, words.language)
-		var edge := Style.GOLD if id == goal else (Style.EDGE if not lit else Style.MINT)
-		var border := Paint.box(Style.INK, 16, edge, 2 if id == goal else 1)
-		border.shadow_size = 2
-		border.shadow_offset = Vector2(0, 2)
-		border.shadow_color = Color("#0c123a80")
-		plot.tag.add_theme_stylebox_override("panel", border)
-		var text_width := Paint.bold_font.get_string_size(names[id], HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(16 * Paint.text_scale)).x
-		var chip_width := 24 if level < 10 else (34 if level < 100 else 43)
-		var width := clampf(text_width + 30.0 + chip_width, 112.0, 204.0)
-		Style.place(plot.tag, 94 - width / 2, 117, width, 32)
-		Style.place(plot.title, 10 if lit else 32, 0, width - 20 - chip_width, 32)
-		Style.fit(plot.title, names[id])
-		plot.area.accessibility_name = names[id] + (" · " + words.text("idle_level", {"n": level}) if lit else "")
-		plot.chip.visible = lit
-		plot.lock.visible = locked
-		plot.bolt.visible = not lit and not locked
-		Style.place(plot.lock, 9, 5, 22, 22)
-		Style.place(plot.bolt, 9, 5, 22, 22)
-		Style.place(plot.chip, width - chip_width - 5, 4, chip_width, 24)
-		plot.chip.add_theme_stylebox_override("panel", Paint.box(Style.GOLD if id == goal else Style.MINT, 12))
-		Style.place(plot.number, 0, -1, chip_width, 26)
-		Style.fit(plot.number, str(level))
-	_pointer(goal if goal in ids or goal == "centre" else "", still)
+			_plot(id, i)
+		_decorate(id)
+	_visibility(true)
 
 
-func _pointer(goal: String, still: bool) -> void:
-	if not pointer:
-		pointer = Style.plate(world, Style.GOLD, 18, Style.INK, 2)
-		Style.place(Style.mark(pointer, "bolt", Style.INK), 6, 5, 24, 24)
-	if _float:
-		_float.kill()
-	pointer.visible = goal != ""
-	if not pointer.visible:
-		return
-	var origin: Vector2 = Vector2(222, 219) if goal == "centre" else plots[goal].area.position + Vector2(76, -24)
-	Style.place(pointer, origin.x, origin.y, 36, 36)
-	if not still:
-		_float = create_tween().set_loops().set_trans(Tween.TRANS_SINE)
-		_float.tween_property(pointer, "position:y", origin.y - 6, 0.85)
-		_float.tween_property(pointer, "position:y", origin.y, 0.85)
-
-
-func celebrate(id: String, increase: String) -> void:
+func _decorate(id: String) -> void:
 	var plot: Dictionary = plots[id]
-	var art: Control = plot.art
-	var pulse := create_tween().set_trans(Tween.TRANS_QUAD)
-	pulse.tween_property(art, "scale", Vector2(1.065, 1.065), 0.14)
-	pulse.tween_property(art, "scale", Vector2.ONE, 0.24)
-	var pop := Style.plate(world, Style.INK, 18, Style.MINT, 2)
-	var origin: Vector2 = plot.area.position + Vector2(21, 9)
-	Style.place(pop, origin.x, origin.y, 146, 36)
-	var amount := Style.label(pop, "", 17, Style.MINT, true, HORIZONTAL_ALIGNMENT_CENTER)
-	Style.place(amount, 0, 0, 146, 36)
-	Style.fit(amount, increase)
-	var tween := pop.create_tween()
-	tween.tween_property(pop, "position:y", origin.y - 30, 0.8)
-	tween.tween_property(pop, "modulate:a", 0.0, 0.35)
-	tween.tween_callback(pop.queue_free)
+	var level := _session.level(id)
+	var lit := level > 0
+	var marked := id == _selection or (_selection == "" and id == _goal)
+	var edge := Style.GOLD if marked else (Style.MINT if lit else Style.EDGE)
+	plot.tag.add_theme_stylebox_override("panel", Paint.box(Style.INK, 16, edge, 2 if marked else 1))
+	var text_width := Paint.bold_font.get_string_size(_names[id], HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(17 * Paint.text_scale)).x
+	var chip_width := clampi(12 + str(level).length() * 11, 26, 78)
+	var width := clampf(text_width + 30 + chip_width, 112.0, 204.0)
+	Style.place(plot.tag, 94 - width / 2, 117, width, 33)
+	Style.place(plot.title, 10 if lit else 32, 0, width - 20 - chip_width, 33)
+	Style.fit(plot.title, _names[id])
+	plot.chip.visible = lit
+	plot.lock.visible = not lit and not _session.unlocked(id)
+	plot.bolt.visible = not lit and _session.unlocked(id)
+	Style.place(plot.lock, 9, 5, 22, 22)
+	Style.place(plot.bolt, 9, 5, 22, 22)
+	Style.place(plot.chip, width - chip_width - 5, 4, chip_width, 25)
+	plot.chip.add_theme_stylebox_override("panel", Paint.box(Style.GOLD if marked else Style.MINT, 12))
+	Style.place(plot.number, 0, -1, chip_width, 26)
+	Style.fit(plot.number, str(level))
+	plot.pin.visible = marked
+
+
+func _energized(index: int) -> void:
+	if _session and index < _session.ids.size() and plots.has(_session.ids[index]):
+		_art(_session.ids[index])
+
+
+func _art(id: String) -> void:
+	var plot: Dictionary = plots[id]
+	plot.art.present(id, _session.stage(id), _session.level(id) > 0 and not street.is_connecting(plot.index), _still or not plot.area.visible, _words.language)
+
+
+func payout(id: String) -> void:
+	if not _still and plots.has(id) and plots[id].area.visible:
+		plots[id].art.payout()
+
+
+func _visibility(force := false) -> void:
+	var rectangle := Rect2(-world.position / zoom, size / zoom)
+	street.set_view(rectangle)
+	centre.visible = zoom >= LABEL_ZOOM
+	for id in plots:
+		var plot: Dictionary = plots[id]
+		var on_screen := rectangle.intersects(plot.area.get_rect().grow(14))
+		var changed: bool = plot.area.visible != on_screen
+		plot.area.visible = on_screen
+		plot.tag.visible = zoom >= LABEL_ZOOM
+		plot.art.detailed = plot.tag.visible
+		if changed or force:
+			_art(id)
+
+
+func _set_camera(offset: Vector2, value: float) -> void:
+	zoom = clampf(value, _min_zoom, CLOSE_ZOOM)
+	world.scale = Vector2.ONE * zoom
+	var bounds := size - Street.FRAME * zoom
+	for axis in 2:
+		offset[axis] = bounds[axis] * 0.5 if bounds[axis] > 0 else clampf(offset[axis], bounds[axis], 0)
+	world.position = offset
+	_visibility()
+	var focus := (size * 0.5 - offset) / zoom
+	var region := "city"
+	var nearest := 245.0 if zoom < LABEL_ZOOM else 395.0
+	if zoom >= LABEL_ZOOM:
+		for id in Street.BOOKMARKS:
+			var distance := focus.distance_to(Street.BOOKMARKS[id])
+			if distance < nearest:
+				region = id
+				nearest = distance
+	if region != district:
+		district = region
+		region_changed.emit(region)
+
+
+func bookmark(id: String) -> void:
+	var point: Vector2 = Street.PLANT.get_center() if id == "centre" else Street.BOOKMARKS[id]
+	var scale_to := 0.91 if id == "centre" else 0.81
+	_set_camera(size * 0.5 - point * scale_to, scale_to)
+
+
+func overview() -> void:
+	_set_camera(Vector2.ZERO, _min_zoom)
+
+
+func zoom_by(multiplier: float, at := Vector2.INF) -> void:
+	if at == Vector2.INF:
+		at = size * 0.5
+	var next_zoom := clampf(zoom * multiplier, _min_zoom, CLOSE_ZOOM)
+	_set_camera(at - (at - world.position) * next_zoom / zoom, next_zoom)
+
+
+func frame_selection(id: String, explicit: bool) -> void:
+	var plot: Rect2 = Street.PLANT if id == "centre" else plots[id].area.get_rect()
+	if explicit:
+		var factor := 0.92 if id == "centre" else maxf(zoom, 0.93)
+		_set_camera(size * 0.5 - plot.get_center() * factor, factor)
+		return
+	# Keep the existing framing unless the newly opened drawer obscures the tap.
+	var bottom := world.position.y + plot.end.y * zoom
+	if bottom > size.y - 8 and plot.size.y * zoom < size.y:
+		_set_camera(world.position + Vector2.DOWN * (size.y - bottom - 8), zoom)
+
+
+func _hit(local: Vector2) -> String:
+	var point := (local - world.position) / zoom
+	if Street.PLANT.has_point(point):
+		return "centre"
+	for id in plots:
+		if plots[id].area.get_rect().has_point(point):
+			return id
+	return ""
+
+
+func cancel_gesture() -> void:
+	_tap = ""
+	_moving = false
+	_pointers.clear()
+
+
+func _down(index: int, point: Vector2) -> void:
+	if _pointers.is_empty():
+		_tap = _hit(point)
+		_origin = point
+		_moving = false
+	else:
+		_tap = ""
+		_moving = true
+	_pointers[index] = point
+
+
+func _move(index: int, point: Vector2) -> void:
+	if not _pointers.has(index):
+		return
+	var last: Vector2 = _pointers[index]
+	_pointers[index] = point
+	if _pointers.size() == 2:
+		var other: Vector2 = _pointers.values()[1 if index == _pointers.keys()[0] else 0]
+		var ratio := maxf(1, point.distance_to(other)) / maxf(1, last.distance_to(other))
+		var magnification := clampf(zoom * ratio, _min_zoom, CLOSE_ZOOM)
+		_set_camera(other - (other - world.position) * magnification / zoom, magnification)
+	elif _pointers.size() == 1:
+		if not _moving and point.distance_to(_origin) > TAP_SLOP:
+			_moving = true
+			_tap = ""
+			last = _origin
+		if _moving:
+			_set_camera(world.position + point - last, zoom)
+
+
+func _up(index: int, point: Vector2, cancelled: bool) -> void:
+	if not _pointers.has(index):
+		return
+	_pointers.erase(index)
+	if _pointers.is_empty():
+		var id := _tap
+		cancel_gesture()
+		if not cancelled and id and point.distance_to(_origin) <= TAP_SLOP and _hit(point) == id and Rect2(Vector2.ZERO, size).has_point(point):
+			selected.emit(id)
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_down(event.index, event.position)
+		else:
+			_up(event.index, event.position, event.canceled)
+	elif event is InputEventScreenDrag:
+		_move(event.index, event.position)
+	elif event is InputEventMagnifyGesture:
+		_tap = ""
+		zoom_by(event.factor, event.position)
+	elif event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION:
+		if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and event.pressed:
+			_tap = ""
+			zoom_by(1.16 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / 1.16, event.position)
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				_down(-1, event.position)
+			else:
+				_up(-1, event.position, event.canceled)
+	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION:
+		_move(-1, event.position)
+	else:
+		return
+	accept_event()

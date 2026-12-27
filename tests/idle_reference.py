@@ -1,4 +1,4 @@
-"""Replay the v1 investment policies against the game's data/idle.json (Python 3.10+).
+"""Historical V2 replay of the v1 policies. V3 cycle timings use idle_pacing.gd.
 
 Run python tests/idle_reference.py --reference-dir DIR to also compare the supplied
 son_sigorta_ekonomi_{verileri,sonuclari}.json files. No need to run external code.
@@ -23,6 +23,27 @@ OFFLINE = "offline_three_10min_sessions_daily"
 
 def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def archived_v2():
+    """Project the shared tables onto the old continuous-income model only."""
+    data = read(GAME_DATA)
+    data["schema_version"] = 1
+    data["candidate"] = "2026-12-27-v1"
+    data["prestige"] = data.pop("v2_prestige")
+    p = data["parameters"]
+    p["prestige_catalogue_budget"] = data["prestige"]["max_lifetime_points"]
+    p["max_level"] = p.pop("physical_final_level")
+    p.pop("after_final_batch")
+    data.pop("production")
+    for business in data["buildings"]:
+        business.pop("cycle_seconds")
+    prices = data["centre"]["ordinary_next_upgrade_prices"]
+    for level, value in prices.items():
+        assert int(value) == p["centre_base"] * p["centre_growth"] ** int(level)
+        prices[level] = str(100 * p["centre_growth"] ** int(level))
+    p["centre_base"] = 100
+    return data
 
 
 def check_tables(data):
@@ -358,7 +379,8 @@ def main():
     args = parser.parse_args()
     if not __debug__:
         parser.error("Run without -O so assertions stay enabled")
-    data = read(GAME_DATA)
+    data = archived_v2()
+    print("Historical V2 comparison only, excluding V3 cycles and plans")
     expected = compare_reference(data, args.reference_dir) if args.reference_dir else None
     check_tables(data)
     check_invariants(data)

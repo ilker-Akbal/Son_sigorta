@@ -44,6 +44,16 @@ static func fit(item: Label, title: String) -> void:
 	item.add_theme_font_size_override("font_size", pt)
 
 
+static func fit_button(item: Button, title: String) -> void:
+	item.text = title
+	var pt := roundi(item.get_meta("base_font_size") * Paint.text_scale)
+	var font := item.get_theme_font("font")
+	var width := maxf(item.size.x, item.custom_minimum_size.x) - 10
+	while pt > 12 and font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, pt).x > width:
+		pt -= 1
+	item.add_theme_font_size_override("font_size", pt)
+
+
 static func button(parent: Control, id: String, title: String, action: Callable, accent := false, pt := 18) -> Button:
 	var btn := Button.new()
 	btn.name = id

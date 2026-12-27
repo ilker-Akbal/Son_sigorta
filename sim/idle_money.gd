@@ -85,3 +85,43 @@ static func _canonical(value: String) -> String:
 	while index < value.length() - 1 and value.unicode_at(index) == 48:
 		index += 1
 	return value.substr(index)
+
+
+static func twice(value: String, rank: int) -> String:
+	# 2^59 is below the single-digit carry bound.
+	while rank >= 59:
+		value = mul(value, 1 << 59)
+		rank -= 59
+	return mul(value, 1 << rank) if rank else value
+
+
+static func mul_big(a: String, b: String) -> String:
+	if a.length() < b.length():
+		return mul_big(b, a)
+	if b.length() <= 17:
+		return mul(a, b.to_int())
+	if a == "0" or b == "0":
+		return "0"
+	var left := _limbs(a)
+	var right := _limbs(b)
+	var product := PackedInt64Array()
+	product.resize(left.size() + right.size())
+	for i in left.size():
+		var carry := 0
+		for j in right.size():
+			var part := product[i + j] + left[i] * right[j] + carry
+			product[i + j] = part % 100000000
+			@warning_ignore("integer_division")
+			carry = part / 100000000
+		product[i + right.size()] = carry
+	var result := ""
+	for k in range(product.size() - 1, -1, -1):
+		result += "%08d" % product[k]
+	return _canonical(result)
+
+
+static func _limbs(value: String) -> PackedInt64Array:
+	var chunks := PackedInt64Array()
+	for end in range(value.length(), 0, -8):
+		chunks.append(value.substr(maxi(0, end - 8), mini(end, 8)).to_int())
+	return chunks

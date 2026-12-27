@@ -18,6 +18,8 @@ const BLUE := Color("#6994c5")
 const GLASS := Color("#46628c")
 const BONE := Color("#b4d2e1")
 const SHADOW := Color("#14254170")
+const PAYMENT_SECONDS := 0.65
+const CORE_SCALES := [0.76, 0.76, 0.84, 0.88, 0.91]
 
 var _building := ""
 var _stage := 0
@@ -26,11 +28,57 @@ var _english := false
 var _time := 0.0
 var _update_in := 0.0
 var _scale := Vector2.ONE
+var _origin := Vector2.ZERO
+var _paper: CanvasItem = self
+var _yard := Node2D.new()
+var _payment := 0.0
+var _body := Node2D.new()
+var _cache: SubViewport
+var detailed := true
 
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_yard.draw.connect(_draw_yard)
+	_body.draw.connect(_draw_body)
+	for layer in [_yard, _body]:
+		layer.show_behind_parent = true
+		add_child(layer)
+		resized.connect(layer.queue_redraw)
 	set_process(false)
+
+
+# Rasterize the vector lot at double resolution. At city scale keep the
+# buildings still between stage changes, animating only real payouts on top.
+func cache_art(index: int) -> void:
+	_cache = SubViewport.new()
+	_cache.size = Vector2i(416, 284)
+	_cache.transparent_bg = true
+	_cache.disable_3d = true
+	_cache.gui_disable_input = true
+	_cache.render_target_update_mode = SubViewport.UPDATE_ONCE
+	add_child(_cache)
+	for layer in [_yard, _body]:
+		layer.reparent(_cache, false)
+		layer.scale = Vector2(2, 2)
+		layer.position = Vector2(20, 20)
+	var sprite := Sprite2D.new()
+	sprite.centered = false
+	sprite.texture = _cache.get_texture()
+	sprite.position = Vector2(-10, -10)
+	sprite.scale = Vector2(0.5, 0.5)
+	sprite.show_behind_parent = true
+	var blend := CanvasItemMaterial.new()
+	blend.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
+	sprite.material = blend
+	add_child(sprite)
+	_update_in = float(index % 6) / 60.0
+
+
+func _update_body() -> void:
+	_body.queue_redraw()
+	if _cache:
+		_cache.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 func present(id: String, stage: int, lit: bool, still: bool, language: String) -> void:
@@ -46,28 +94,57 @@ func present(id: String, stage: int, lit: bool, still: bool, language: String) -
 	set_process(moving)
 	if not moving:
 		_time = 0.0
+		_payment = 0.0
+	_yard.queue_redraw()
+	_update_body()
 	queue_redraw()
+
+
+func payout() -> void:
+	if _lit and is_processing() and is_visible_in_tree():
+		_payment = PAYMENT_SECONDS
+		queue_redraw()
 
 
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():
+		_payment = 0.0
 		return
 	_time += delta
-	_update_in -= delta
-	if _update_in <= 0.0:
-		_update_in = 1.0 / 12.0
+	if _payment > 0.0:
+		_payment = maxf(_payment - delta, 0.0)
 		queue_redraw()
+	if detailed:
+		_update_in -= delta
+		if _update_in <= 0.0:
+			_update_in = maxf(_update_in + 0.1, 0.0)
+			_update_body()
 
 
-func _draw() -> void:
-	_scale = size / FRAME
-	draw_set_transform(Vector2.ZERO, 0.0, _scale)
-	_oval(95, 112, 86, 8, Color("#0d1b385c"))
-	_oval(94, 113, 71, 5, SHADOW)
+func _layer(factor := 1.0) -> void:
+	var pixel := size / FRAME
+	_scale = pixel * factor
+	# Grow around the foot of the building without shifting the tap target.
+	_origin = Vector2(94, 114) * pixel * (1.0 - factor)
+	_paper.draw_set_transform(_origin, 0.0, _scale)
+
+
+func _draw_yard() -> void:
+	_paper = _yard
+	_layer()
+	var span := 63 + maxi(0, _stage - 1) * 9
+	_oval(95, 112, span, 8, Color("#0d1b385c"))
+	_oval(94, 113, span - 10, 5, SHADOW)
 	if _lit:
-		_oval(90, 111, 78, 9, Color("#ffd0652c"))
-	if _stage >= 4:
-		_festival()
+		_oval(94, 111, span - 3, 9, Color("#ffd0652c"))
+	if _stage >= 2:
+		_extensions()
+	_paper = self
+
+
+func _draw_body() -> void:
+	_paper = _body
+	_layer(CORE_SCALES[_stage])
 	match _building:
 		"bakery": _bakery()
 		"apartment": _apartment()
@@ -93,24 +170,418 @@ func _draw() -> void:
 		"heat_oven": _heat_oven()
 		"assembly": _assembly()
 		"factory": _factory()
+	_paper = self
 
 
-func _festival() -> void:
-	# At level 200 each business earns a pair of gold pennants.
-	for x in [20, 162]:
-		_line(x, 105, x, 24, INK, 3.5)
-		_line(x, 105, x, 24, GOLD, 1.4)
-		var tip: float = x + 22 + 2 * sin(_time * 2.4 + x)
-		_poly([x,25, tip,25, tip-6,33, tip,41, x,41], GOLD, 1.7)
-		_poly([x+4,33, x+9,28, x+14,33, x+9,38], CREAM)
-		_bulb(x, 22)
-		_glow(x, 24, 21)
-		for i in 2:
-			var cx: float = x + 9 + i * 9
-			var y := 9 + i * 6.0
-			var radius := 3 + 1.3 * sin(_time * 3.6 + x + i * PI)
-			_line(cx, y - radius, cx, y + radius, CREAM, 1.8)
-			_line(cx - radius, y, cx + radius, y, SUN, 1.8)
+func _draw() -> void:
+	if _payment > 0.0:
+		_paper = self
+		_layer(CORE_SCALES[_stage])
+		_payout_detail()
+
+
+# A delivered item, lifted load or working tool is tied to a settled cycle.
+# No balance changes, additional timers or queue of missed cycles live here.
+func _payout_detail() -> void:
+	var progress := 1.0 - _payment / PAYMENT_SECONDS
+	var pulse := sin(PI * progress)
+	var x := 129.0 + 8.0 * progress
+	var y := 60.0 - 30.0 * progress
+	var radius := pulse * 8.0
+	if radius < 0.6:
+		return
+	_glow(x, y, 23.0 * pulse)
+	match _building:
+		"bakery":
+			_bread(x, y, radius)
+		"apartment", "dock_office", "square":
+			for i in 3:
+				var offset := (i - 1) * 11.0
+				_line(x+offset, y-radius, x+offset, y+radius, GOLD, 3)
+				_line(x+offset-radius*0.6, y, x+offset+radius*0.6, y, CREAM, 2)
+		"tea", "restaurant":
+			_oval(x, y+radius*0.7, radius*1.7, radius*0.35, CREAM)
+			_poly([x-radius,y-radius, x+radius,y-radius, x+radius*0.6,y+radius*0.5,
+					x-radius*0.6,y+radius*0.5], TILE, 1.6)
+			_line(x-radius, y-radius, x+radius, y-radius, SUN, 2.4)
+		"tram", "ferry":
+			for i in 3:
+				_disc(x+i*6, y-i*5, radius*(1.0 - 0.23*i), Color("#fff7dba6"))
+		"grocery", "greengrocer", "bazaar":
+			_disc(x, y, radius, CORAL if _building == "grocery" else GOLD, 1.5)
+			_oval(x+radius*0.6, y-radius, radius*0.8, radius*0.33, LEAF)
+		"florist":
+			_flower(x, y, radius*1.5, Color("#fb96b8"))
+		"fishmonger":
+			_fish(x, y, radius)
+		"warehouse", "market_depot", "crane", "assembly":
+			_box(x-radius, y-radius, radius*2, radius*2, CORAL, 1.7)
+			_line(x-radius, y-radius, x+radius, y+radius, SUN, 2)
+			_line(x-radius, y+radius, x+radius, y-radius, SUN, 2)
+		"heat_oven", "press":
+			for i in 5:
+				var ray := Vector2.from_angle(PI + i * TAU/8 + progress*0.35)
+				_line(x+ray.x*radius, y+ray.y*radius, x+ray.x*radius*2, y+ray.y*radius*2, GOLD, 2.7)
+		"textile":
+			for i in 3:
+				_box(x-radius+i*5, y-radius, radius*0.72, radius*2, [JADE, CORAL, GOLD][i], 1.4)
+		_:
+			_gear(x, y, radius*1.55, _time * 5, BONE if _building == "cold_storage" else GOLD)
+
+
+# Back lots expand across the block first, then upward. Keep this geometry in
+# the original (unscaled) frame so that party walls always meet the main shop.
+func _extensions() -> void:
+	match _building:
+		"bakery":
+			if _stage == 4:
+				_gallery(39, 18, 98, WOOD, TILE)
+			_stand(11, 61, TILE)
+			_bread(25, 86, 5)
+			if _stage >= 3:
+				_chimney(164, 24, 52)
+				_disc(151, 77, 29, TILE, 2)
+				_box(132, 74, 48, 36, WOOD, 2)
+				_disc(163, 83, 12, INK)
+				_disc(163, 85, 8, CORAL)
+				_disc(163, 87, 5, SUN)
+				_box(146, 91, 37, 6, BONE, 1.4)
+		"apartment":
+			if _stage == 4:
+				_residence(7, 34, WOOD, TILE)
+				_residence(138, 20, TILE, TEAL)
+			elif _stage == 3:
+				_residence(138, 44, TILE, TEAL)
+			_gallery(12, 76, 48, WOOD, TILE)
+			_pot(22, 111, true)
+		"grocery":
+			if _stage == 4:
+				_gallery(28, 22, 127, TEAL, JADE)
+			_stand(134, 60, TEAL)
+			_produce(163, 99, LEAF)
+			if _stage >= 3:
+				_box(9, 48, 41, 63, TILE, 2)
+				_box(12, 52, 33, 10, CREAM, 1.5)
+				_box(13, 65, 32, 40, NAVY, 2)
+				for i in 3:
+					for j in 4:
+						_box(15+j*7, 68+i*12, 5, 8, [JADE, CORAL, GOLD][i])
+					_line(13, 77+i*12, 44, 77+i*12, BONE)
+		"tea":
+			if _stage == 4:
+				_tree(27, 31)
+				_tree(159, 28)
+				_garland(27, 21, 132, 12, 14)
+			if _stage >= 3:
+				_pavilion(134, 44, JADE, false)
+			_pavilion(6, 57, CORAL, _stage == 2)
+		"workshop":
+			if _stage == 4:
+				_gantry(13, 15, 162)
+			_tank(166, 46, TEAL)
+			if _stage >= 3:
+				_box(10, 45, 51, 64, WOOD, 2)
+				_box(6, 42, 57, 7, BONE, 2)
+				_window(15, 53, 25, 21)
+				_gear(25, 91, 14, 0.3, GOLD)
+		"tram":
+			if _stage == 4:
+				_vault(31, 10, 120)
+			_gallery(5, 56, 45, TEAL, TILE)
+			if _stage >= 3:
+				_residence(139, 41, WOOD, TILE)
+				_disc(162, 51, 13, INK)
+				_disc(162, 51, 11, CREAM)
+				_line(162, 51, 162, 42, INK, 2)
+				_line(162, 51, 170, 53, INK, 2)
+		"greengrocer":
+			if _stage == 4:
+				_vault(21, 9, 143)
+			_stand(9, 53, JADE)
+			_produce(25, 91, GOLD)
+			if _stage >= 3:
+				_stand(133, 44, TEAL)
+				_produce(163, 86, CORAL)
+				_produce(163, 104, LEAF)
+		"florist":
+			if _stage == 4:
+				_vault(34, 9, 117)
+			for i in (2 if _stage >= 3 else 1):
+				var x := 157 if i else 28
+				var y := 25 if i else 43
+				_vault(x-22, y, 44)
+				for j in 3:
+					_line(x, 101, x-10+j*10, y+37-j*6, LEAF, 3)
+					_flower(x-10+j*10, y+37-j*6, 7, [CORAL, SUN, Color("#ff83ac")][j])
+		"restaurant":
+			if _stage == 4:
+				_gallery(26, 20, 130, WOOD, TILE)
+			if _stage >= 3:
+				_chimney(165, 25, 50)
+				_stand(133, 46, TILE)
+				_customer(168, 95, false, TEAL)
+			_pavilion(5, 52, GOLD)
+		"market_depot":
+			if _stage == 4:
+				_gantry(11, 11, 166)
+			_gallery(135, 52, 45, TEAL, CORAL)
+			if _stage >= 3:
+				_container(28, 111, TILE)
+				_container(28, 91, GOLD)
+				_container(28, 71, TEAL)
+		"bazaar":
+			if _stage >= 3:
+				for x in [20, 167]:
+					var y := 33 if _stage == 4 else 50
+					_box(x-12, y, 24, 107-y, GOLD, 2)
+					_window(x-7, y+6, 14, 72-y)
+					_box(x-15, y-2, 30, 6, WOOD, 2)
+					_dome(x, y-3, 14, TEAL)
+					_box(x-14, 83, 28, 6, CORAL, 1.8)
+					_bulb(x, 96)
+		"square":
+			for i in (2 if _stage >= 3 else 1):
+				var x := 115 if i else 6
+				if _stage == 4:
+					_dome(x+33, 42, 24, TEAL)
+					_gallery(x, 40, 67, WOOD, GOLD)
+				_gallery(x, 68, 67, WOOD, TILE)
+				_awning(x, 62, 67, JADE, 7)
+		_:
+			_dock_and_industry()
+
+
+func _gallery(x: int, y: int, w: int, wall: Color, roof: Color) -> void:
+	_box(x, y, w, 109-y, wall, 2)
+	_poly([x-3,y, x+7,y-12, x+w-7,y-12, x+w+3,y], roof, 2)
+	_box(x-3, y-1, w+6, 5, roof.lightened(0.28), 1.5)
+	_box(x+1, y+4, w-2, 4, SHADOW)
+	for j in range(x+5, x+w-13, 16):
+		_window(j, y+8, 12, 18)
+	_box(x-1, y+26, w+2, 4, CORAL, 1.4)
+	_box(x, 104, w, 5, NAVY)
+
+
+func _residence(x: int, y: int, wall: Color, roof: Color) -> void:
+	_gallery(x, y, 42, wall, roof)
+	for j in range(y+33, 93, 24):
+		_window(x+4, j, 14, 16)
+		_window(x+23, j, 14, 16)
+		_box(x-1, j+14, 44, 5, BONE, 1.5)
+		for i in 7:
+			_line(x+i*6+2, j+10, x+i*6+2, j+14, INK)
+		_line(x, j+10, x+42, j+10, TEAL, 2)
+
+
+func _stand(x: int, y: int, fabric: Color) -> void:
+	_box(x+4, y+4, 39, 105-y, WOOD, 2)
+	_box(x+7, y+8, 33, 86-y, PLUM, 2)
+	_lanterns(x+12, y+17)
+	_box(x+1, 89, 45, 7, GOLD, 1.6)
+	_box(x+6, 97, 36, 9, fabric, 1)
+	_awning(x, y, 47, fabric, 5)
+
+
+func _lanterns(x: int, y: int) -> void:
+	for i in 3:
+		_bulb(x+i*11, y, 2.4)
+
+
+func _pavilion(x: int, y: int, fabric: Color, diner := true) -> void:
+	for dx in [5, 42]:
+		_box(x+dx, y, 4, 107-y, WOOD, 1.5)
+	_poly([x,y+7, x+23,y-11, x+48,y+7], fabric, 2)
+	_lanterns(x+12, y+17)
+	_awning(x, y, 48, fabric, 5)
+	if diner:
+		_tea_table(x+21, 104, 1)
+
+
+func _tree(x: int, y: int) -> void:
+	_box(x-3, y, 6, 104-y, WOOD, 2)
+	for i in 3:
+		var h := y + (7 if i != 1 else -6)
+		_disc(x-12+i*12, h, 14, TEAL, 1.8)
+		_disc(x-13+i*12, h-3, 10, JADE)
+		_disc(x-16+i*12, h-7, 5, LEAF)
+
+
+func _vault(x: int, y: int, w: int) -> void:
+	_box(x, y+13, w, 92-y, TEAL, 2)
+	_poly([x-1,y+14, x+10,y, x+w-10,y, x+w+1,y+14], JADE, 2)
+	_box(x-1, y+13, w+2, 5, BONE, 1.5)
+	for j in range(x+4, x+w-11, 12):
+		_line(j, y+13, j+4, y, TEAL, 2)
+		_box(j, y+19, 10, 80-y, GLASS, 1)
+		_line(j+1, y+27, j+9, y+20, BONE, 1.7)
+		_line(j+1, y+36, j+9, y+29, BLUE, 2.5)
+	_box(x-1, y+40, w+2, 4, BONE, 1.5)
+
+
+func _dock_and_industry() -> void:
+	match _building:
+		"fishmonger":
+			if _stage == 4:
+				_gallery(30, 20, 118, GLASS, TEAL)
+			_stand(133, 57, BLUE)
+			_fish(163, 84, 5)
+			if _stage >= 3:
+				_box(11, 35, 5, 74, WOOD, 1.5)
+				_poly([16,39, 51,70, 16,73], CREAM, 2)
+				_poly([16,40, 33,55, 16,56], TILE)
+				_bulb(14, 34)
+				_crate(21, 109)
+				_fish(24, 93, 6)
+		"cold_storage":
+			_tank(164, 42, BLUE)
+			if _stage >= 3:
+				_tank(23, 26, BONE)
+			if _stage == 4:
+				for x in [38, 133]:
+					_box(x-18, 6, 36, 36, BLUE, 2)
+					_disc(x, 24, 15, TEAL, 2)
+					_gear(x, 24, 12, 0.0, BONE)
+					_bulb(x-15, 8, 2)
+		"dock_office":
+			if _stage == 4:
+				_gallery(15, 23, 79, GLASS, TILE)
+				_line(159, 44, 159, 11, INK, 3)
+				_poly([159,11, 181,16, 159,23], CORAL, 1.5)
+				_garland(126, 22, 33, 13, 6)
+			if _stage >= 3:
+				_residence(138, 46, TEAL, BLUE)
+				_container(28, 109, GOLD)
+				_container(28, 89, TEAL)
+			else:
+				_gallery(128, 69, 51, TEAL, BLUE)
+		"warehouse":
+			if _stage == 4:
+				_gantry(10, 7, 169)
+			_container(28, 108, TEAL)
+			_container(28, 88, GOLD)
+			if _stage >= 3:
+				for i in 4:
+					_container(160, 108 - i*20, [BLUE, CORAL, TEAL, TILE][i])
+				_container(28, 68, BLUE)
+		"crane":
+			if _stage >= 3:
+				_gallery(122, 74, 57, BLUE, TEAL)
+			if _stage == 4:
+				_gantry(9, 8, 171)
+				_line(97, 20, 97, 53, BONE, 2.5)
+				_line(97, 53, 74, 67, BONE, 2)
+				_line(97, 53, 117, 67, BONE, 2)
+				_container(96, 85, JADE)
+		"garage":
+			if _stage == 4:
+				_gallery(14, 17, 157, TILE, BLUE)
+				_line(22, 9, 164, 9, SUN, 2)
+				_bulb(17, 18)
+				_bulb(168, 18)
+			_box(143, 41, 36, 68, WOOD, 2)
+			_box(139, 37, 44, 8, TILE, 2)
+			for i in 3:
+				_disc(165, 56+i*19, 9, INK)
+				_disc(165, 56+i*19, 5, BONE)
+				_disc(165, 56+i*19, 2.5, GLASS)
+			if _stage >= 3:
+				_box(20, 53, 6, 47, BONE, 1.4)
+				_box(5, 47, 51, 9, TILE, 2)
+				_box(10, 70, 23, 39, TILE, 2)
+				_window(13, 73, 17, 13)
+				_line(14, 91, 28, 91, CREAM, 2)
+				_disc(22, 100, 5, GOLD, 1.5)
+		"textile":
+			if _stage == 4:
+				for i in 4:
+					var x := 23+i*35
+					_poly([x,36, x+33,8, x+33,55, x,55], TEAL, 2)
+					_poly([x+12,33, x+29,18, x+29,33], SUN, 1.5)
+					_line(x-2, 36, x+34, 7, BONE, 3)
+			for i in (2 if _stage >= 3 else 1):
+				var x := 7 if i else 136
+				var y := 39 if i else 56
+				_box(x, y, 43, 108-y, PLUM, 2)
+				_box(x-2, y-4, 47, 7, BONE, 2)
+				for j in 4:
+					var xx := x + 3 + j*9
+					_box(xx, y+6, 8, 90-y, [CORAL, CREAM, TEAL, JADE][j], 1)
+					_box(xx, 88, 8, 4, GOLD)
+					_disc(xx+4, 99, 4, BONE, 1.3)
+		"press":
+			if _stage == 4:
+				_box(40, 8, 109, 44, GLASS, 2)
+				_box(38, 6, 113, 8, GOLD, 2)
+				for i in 8:
+					_box(45+i*13, 14, 9, 31, BONE, 1.5)
+				_box(38, 29, 113, 10, CORAL, 2)
+			_tank(23, 46, GOLD)
+			if _stage >= 3:
+				_tank(163, 30, CORAL)
+		"heat_oven":
+			if _stage == 4:
+				_tank(89, 15, TILE)
+				_box(159, 20, 10, 38, WOOD, 2)
+				_line(162, 24, 162, 57, CORAL, 2)
+				_box(17, 19, 152, 9, WOOD, 2)
+				_line(18, 21, 167, 21, CORAL, 2)
+				_box(156, 30, 16, 6, BONE, 1.5)
+			_tank(164, 54, TILE)
+			if _stage >= 3:
+				_tank(23, 32, WOOD)
+				_box(17, 15, 12, 14, TILE, 1.6)
+				_box(13, 12, 20, 5, CORAL, 1.5)
+		"assembly":
+			if _stage == 4:
+				_gantry(11, 9, 166)
+				_box(68, 17, 60, 23, BLUE, 2)
+				_window(73, 22, 49, 14)
+			for i in (2 if _stage >= 3 else 1):
+				var x := 6 if i else 139
+				for j in (3 if i else 2):
+					var y := 95 - j*24
+					_box(x, y, 43, 12, TEAL, 2)
+					for k in 4:
+						_disc(x+6+k*10, y+6, 4, BONE, 1.5)
+					_box(x+4+j*5, y-12, 17, 12, CORAL if j % 2 else GOLD, 1.5)
+		"factory":
+			if _stage == 4:
+				_box(11, 23, 75, 8, GOLD, 1.6)
+				_box(105, 23, 73, 8, GOLD, 1.6)
+				_residence(71, 19, PLUM, TILE)
+				_disc(92, 26, 13, NAVY, 1.6)
+				_poly([94,15, 84,27, 91,27, 88,36, 100,23, 93,23], GOLD)
+				_box(158, 23, 12, 13, GLASS, 1.6)
+			_tank(164, 39, BLUE)
+			if _stage >= 3:
+				_tank(22, 25, JADE)
+
+
+func _tank(x: int, y: int, color: Color) -> void:
+	_box(x-10, 82, 20, 27, GLASS, 1.6)
+	_box(x-16, y, 32, 99-y, color, 2)
+	_box(x-12, y, 6, 96-y, color.lightened(0.38))
+	_box(x+8, y, 7, 96-y, SHADOW)
+	_oval(x, y, 17, 7, INK)
+	_oval(x, y, 15, 5, color.lightened(0.28))
+	_oval(x, y, 9, 3, GLASS)
+	_bulb(x, y, 2.4)
+	for h in [y+11, y+25, 91]:
+		_box(x-17, h, 34, 5, BONE, 1.4)
+	_box(x-15, 105, 30, 4, NAVY, 1)
+
+
+func _gantry(x: int, y: int, w: int) -> void:
+	for j in [x, x+w-9]:
+		_box(j, y+11, 9, 96-y, GOLD, 2)
+		_box(j-2, 102, 13, 7, NAVY, 2)
+		_bulb(j+4, y-2)
+		for h in range(y+15, 102, 10):
+			_line(j, h+5, j+9, h, WOOD, 3)
+	_box(x-2, y, w+4, 12, GOLD, 2)
+	for j in range(x, x+w-5, 9):
+		_line(j, y+11, j+7, y+1, WOOD, 2.5)
+	_line(x-2, y+2, x+w+2, y+2, SUN, 2)
 
 
 # Keep the unpowered silhouette legible in blue moonlight.
@@ -122,37 +593,37 @@ func _paint(color: Color) -> Color:
 
 func _box(x: float, y: float, w: float, h: float, color: Color, edge := 0.0) -> void:
 	var rect := Rect2(x, y, w, h)
-	draw_rect(rect, _paint(color))
+	_paper.draw_rect(rect, _paint(color))
 	if edge > 0:
-		draw_rect(rect, INK, false, edge, true)
+		_paper.draw_rect(rect, INK, false, edge, true)
 
 
 func _line(x: float, y: float, xx: float, yy: float, color: Color, width := 1.5) -> void:
-	draw_line(Vector2(x, y), Vector2(xx, yy), _paint(color), width, true)
+	_paper.draw_line(Vector2(x, y), Vector2(xx, yy), _paint(color), width, true)
 
 
 func _poly(coords: Array, color: Color, edge := 0.0) -> void:
 	var points := PackedVector2Array()
 	for i in range(0, coords.size(), 2):
 		points.append(Vector2(coords[i], coords[i + 1]))
-	draw_colored_polygon(points, _paint(color))
+	_paper.draw_colored_polygon(points, _paint(color))
 	if edge > 0:
 		points.append(points[0])
-		draw_polyline(points, INK, edge, true)
+		_paper.draw_polyline(points, INK, edge, true)
 
 
 func _disc(x: float, y: float, r: float, color: Color, edge := 0.0) -> void:
-	draw_circle(Vector2(x, y), r, _paint(color), true, -1, true)
+	_paper.draw_circle(Vector2(x, y), r, _paint(color), true, -1, true)
 	if edge > 0:
-		draw_circle(Vector2(x, y), r, INK, false, edge, true)
+		_paper.draw_circle(Vector2(x, y), r, INK, false, edge, true)
 
 
 func _oval(x: float, y: float, rx: float, ry: float, color: Color) -> void:
 	# Antialiasing happens before the transform. Keep one axis at native scale.
 	var r := maxf(rx, ry)
-	draw_set_transform(Vector2(x, y) * _scale, 0, Vector2(rx, ry) * _scale / r)
-	draw_circle(Vector2.ZERO, r, _paint(color), true, -1, true)
-	draw_set_transform(Vector2.ZERO, 0, _scale)
+	_paper.draw_set_transform(_origin + Vector2(x, y) * _scale, 0, Vector2(rx, ry) * _scale / r)
+	_paper.draw_circle(Vector2.ZERO, r, _paint(color), true, -1, true)
+	_paper.draw_set_transform(_origin, 0, _scale)
 
 
 func _glow(x: float, y: float, r: float) -> void:
@@ -173,8 +644,8 @@ func _sign(x: float, y: float, w: float, tr: String, en: String, backing := NAVY
 	while height > 9 and font.get_string_size(copy, HORIZONTAL_ALIGNMENT_LEFT, -1, height).x > w - 6:
 		height -= 1
 	var origin := Vector2(x, y + 9 + height * 0.36)
-	draw_string_outline(font, origin, copy, HORIZONTAL_ALIGNMENT_CENTER, w, height, 1, _paint(GOLD))
-	draw_string(font, origin, copy, HORIZONTAL_ALIGNMENT_CENTER, w, height, _paint(CREAM))
+	_paper.draw_string_outline(font, origin, copy, HORIZONTAL_ALIGNMENT_CENTER, w, height, 1, _paint(GOLD))
+	_paper.draw_string(font, origin, copy, HORIZONTAL_ALIGNMENT_CENTER, w, height, _paint(CREAM))
 
 
 func _bulb(x: float, y: float, radius := 3.0) -> void:
@@ -478,10 +949,11 @@ func _tea_garden() -> void:
 	_bulb(39, 61, 4)
 	_bulb(132, 61, 4)
 	if _stage >= 2:
-		_box(160, 63, 3, 40, WOOD, 1)
-		_poly([134,66, 143,55, 161,49, 178,55, 186,66], TILE, 2)
-		_poly([144,65, 161,50, 152,65], CREAM)
-		_poly([169,65, 161,50, 178,65], CREAM)
+		if _stage == 2:
+			_box(160, 63, 3, 40, WOOD, 1)
+			_poly([134,66, 143,55, 161,49, 178,55, 186,66], TILE, 2)
+			_poly([144,65, 161,50, 152,65], CREAM)
+			_poly([169,65, 161,50, 178,65], CREAM)
 		_tea_table(155, 110, 2 if _stage >= 3 else 1)
 	else:
 		_pot(151, 109)
@@ -501,9 +973,9 @@ func _gear(x: float, y: float, r: float, angle: float, color: Color) -> void:
 		var tip := i % 4 == 1 or i % 4 == 2
 		var ray := Vector2.from_angle(angle + TAU * i / 32.0)
 		teeth.append(Vector2(x, y) + ray * r * (1.0 if tip else 0.76))
-	draw_colored_polygon(teeth, _paint(color))
+	_paper.draw_colored_polygon(teeth, _paint(color))
 	teeth.append(teeth[0])
-	draw_polyline(teeth, INK, 1.7, true)
+	_paper.draw_polyline(teeth, INK, 1.7, true)
 	_disc(x, y, r * 0.36, NAVY, 1.4)
 	_disc(x, y, r * 0.18, BONE)
 
@@ -736,9 +1208,15 @@ func _dome(x: float, y: float, r: float, color: Color) -> void:
 
 
 func _bazaar() -> void:
-	_dome(47, 51, 25, TILE)
-	_dome(124, 51, 25, TILE)
+	if _stage >= 2:
+		_dome(47, 51, 25, TILE)
+		_dome(124, 51, 25, TILE)
 	_dome(86, 46, 33, TEAL)
+	if _stage == 4:
+		_box(13, 36, 145, 16, WOOD, 2)
+		for i in 12:
+			_window(16+i*12, 39, 8, 11)
+		_line(11, 36, 159, 36, GOLD, 3)
 	_facade(17, 51, 139, Color("#ffd284"), WOOD)
 	_box(13, 48, 147, 6, TILE, 2)
 	for x in [43, 86, 129]:
@@ -931,8 +1409,22 @@ func _ferry() -> void:
 	var bob := sin(_time*2.2) * 1.6
 	_oval(92, 111, 88, 7, TEAL)
 	_oval(88, 112, 82, 4, BONE)
+	if _stage >= 3:
+		_box(14, 58+bob, 159, 35, CREAM, 2)
+		_box(10, 57+bob, 166, 6, TEAL, 2)
+		_window(18, 67+bob, 12, 14)
+		_window(156, 67+bob, 12, 14)
+	if _stage == 4:
+		_box(13, 28+bob, 157, 30, CREAM, 2)
+		_box(9, 25+bob, 165, 6, TILE, 2)
+		for i in 10:
+			_window(18+i*15, 34+bob, 12, 9)
+		_box(110, 8+bob, 45, 23, CREAM, 2)
+		_window(113, 12+bob, 39, 11)
+		_box(106, 6+bob, 53, 4, TEAL, 1.5)
 	_chimney(70, 26+bob, 28)
-	_chimney(99, 26+bob, 28)
+	if _stage >= 2:
+		_chimney(99, 26+bob, 28)
 	_box(35, 45+bob, 117, 45, CREAM, 2)
 	for i in 2:
 		_box(28, 42+bob+i*21, 131, 5, TILE, 1.7)
@@ -942,7 +1434,7 @@ func _ferry() -> void:
 	_box(12, 87+bob, 163, 4, TILE)
 	for i in 7:
 		_disc(43+i*17, 98+bob, 3.4, SUN if _lit else BLUE, 1.3)
-	if _stage >= 2:
+	if _stage >= 2 and _stage < 4:
 		_box(114, 25+bob, 29, 17, CREAM, 1.8)
 		_window(119, 27+bob, 19, 10)
 		_bulb(150, 39+bob)

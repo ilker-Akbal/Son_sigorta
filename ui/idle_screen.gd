@@ -28,13 +28,15 @@ var cash: Label
 var rate: Label
 var districts := {}
 var region := "cinar"
-var prev: Button
-var next: Button
+var overview: Button
+var bookmarks := {}
+var navigation: Panel
+var transfer: Button
 var centre: Button
 var plans: Button
 var power: Label
 var prestige := Prestige.new()
-var _return_building := ""
+var _return_focus: Button
 var shade := ColorRect.new()
 var notice: Panel
 var message: Label
@@ -43,7 +45,10 @@ var suspended := false
 var _epoch: int
 var _started_ms: int
 var _last_update := -1
-var _notice_until := 0
+var _notice_ms := 0.0
+var _last_refresh := 0
+var _consumed_area := Rect2()
+var _consumed_until := 0
 var _lost_focus := false
 
 
@@ -72,10 +77,13 @@ func _ready() -> void:
 	board.add_child(neighborhood)
 	neighborhood.selected.connect(_select)
 	_make_header()
+	neighborhood.region_changed.connect(_region)
+	session.cycle_paid.connect(neighborhood.payout)
 	board.add_child(dock)
 	dock.session = session
 	dock.words = words
-	dock.inspect.connect(_select)
+	dock.inspect.connect(_select.bind(true))
+	dock.amounts_requested.connect(_open_popup.bind("amounts"))
 	dock.dismissed.connect(_select.bind(""))
 	dock.purchase.connect(_buy)
 	add_child(shade)
@@ -109,21 +117,22 @@ func _ready() -> void:
 
 func _make_header() -> void:
 	header = Style.plate(board, Style.INK)
-	district = Style.label(header, "", 19, Style.PAPER, true, HORIZONTAL_ALIGNMENT_CENTER)
-	Style.place(district, 57, 4, 176, 47)
-	prev = Style.button(header, "Prev", "‹", _switch.bind(-1), false, 26)
-	next = Style.button(header, "Next", "›", _switch.bind(1), false, 26)
-	Style.place(prev, 10, 5, 44, 45)
-	Style.place(next, 236, 5, 44, 45)
-	plans = Style.button(header, "Prestige", "", _open_prestige, false, 16)
-	Style.place(plans, 288, 5, 128, 45)
+	overview = Style.button(header, "Overview", "", neighborhood.overview)
+	Style.place(overview, 10, 5, 142, 45)
+	Style.place(Style.mark(overview, "pin", Style.MINT), 8, 9, 25, 25)
+	district = Style.label(overview, "", 17, Style.PAPER, true, HORIZONTAL_ALIGNMENT_CENTER)
+	Style.place(district, 32, 0, 102, 45)
+	transfer = Style.button(header, "Prestige", "", _open_popup.bind("reset"), false, 16)
+	Style.place(transfer, 159, 5, 140, 45)
+	plans = Style.button(header, "Plans", "", _open_popup.bind("plans"), false, 16)
+	Style.place(plans, 306, 5, 111, 45)
 	gear = Style.button(header, "Settings", "", _open_options)
 	Style.place(gear, 424, 5, 46, 45)
 	Style.place(Style.mark(gear, "settings", Style.DIM), 10, 9, 26, 26)
 	for i in 3:
 		var slot: Control
 		if i == 2:
-			centre = Style.button(header, "Centre", "", _select.bind("centre"))
+			centre = Style.button(header, "Centre", "", _select.bind("centre", true))
 			slot = centre
 		else:
 			slot = Style.plate(header, Style.BASE, 14)
@@ -132,22 +141,32 @@ func _make_header() -> void:
 		Style.place(Style.mark(slot, ["coin", "rate", "bolt"][i], tone), 10, 6, 21, 21)
 		var caption := Style.label(slot, "", 14, Style.DIM, true)
 		caption.name = "Caption"
-		Style.place(caption, 35, 1, 107, 27)
+		Style.place(caption, 34, 1, 113, 27)
 		var value := Style.label(slot, "", 18, tone, true)
 		Style.place(value, 12, 24, 128, 28)
 		match i:
 			0: cash = value
 			1: rate = value
 			2: power = value
+	navigation = Style.plate(board, Style.INK)
+	for i in 5:
+		var key: String = ["cinar", "market", "centre", "pier", "industry"][i]
+		var button := Style.button(navigation, "Go_" + key, "", _bookmark.bind(key), false, 15)
+		Style.place(button, 8 + 94 * i, 4, 88, 44)
+		bookmarks[key] = button
 
 
-func _switch(direction: int) -> void:
-	var regions := districts.keys()
-	region = regions[posmod(regions.find(region) + direction, regions.size())]
-	selection = ""
-	_return_building = ""
-	_present()
+func _bookmark(id: String) -> void:
+	neighborhood.bookmark(id)
 	sound.cue("route")
+
+
+func _region(id: String) -> void:
+	region = id
+	Style.fit(district, words.text("idle_header" if id == "city" else "idle_district_" + id))
+	for key in bookmarks:
+		bookmarks[key].add_theme_color_override("font_color", Style.MINT if key == region else (Style.GOLD if key == "centre" else Style.PAPER))
+	_audio()
 
 
 func _layout() -> void:
@@ -167,24 +186,22 @@ func _layout() -> void:
 	var tall: bool = session.state.settings.large_text
 	var padding := clampf((height - 880) / 4, 0, 28)
 	var header_height := 119 + padding
-	var dock_height := 177 + (24 if tall else 0)
-	if selection != "":
-		var modes := selection in session.ids and session.level(selection) > 0 and session.level(selection) < session.max_level(selection)
-		dock_height = (255 if modes else 205) + (30 if tall else 0)
+	var dock_height := 84 + (12 if tall else 0) if selection.is_empty() else 275 + (30 if tall else 0)
 	Style.place(board, (size.x - 480 * factor) / 2, top + (usable - height * factor) / 2, 480, height)
 	board.scale = Vector2.ONE * factor
 	Style.place(header, 0, 0, 480, header_height)
 	for i in 3:
 		var slot := header.get_node(["Wallet", "Income", "Centre"][i])
 		Style.place(slot, 10 + i * 155, 56 + padding / 2, 150, 56)
-	Style.place(neighborhood, 0, header_height, 480, height - header_height - dock_height)
+	Style.place(neighborhood, 0, header_height, 480, height - header_height - dock_height - 52)
+	Style.place(navigation, 0, height - dock_height - 52, 480, 52)
 	Style.place(dock, 0, height - dock_height, 480, dock_height)
-	dock.district_ids = districts[region]
 	dock.present(selection)
 	var extra := int(session.has_legacy()) + int(not session.state.shop.receipts.is_empty())
 	var dialog_height := minf(usable - 36, 470 + 66 * extra + (38 if tall else 0))
 	Style.place(options, (size.x - 444) / 2, top + (usable - dialog_height) / 2, 444, dialog_height)
-	var height_plans := minf(usable - 32, 742)
+	var desired := 742 if prestige.page == "plans" else (480 if prestige.page == "amounts" else (420 if tall else 364))
+	var height_plans := minf(usable - 32, desired)
 	Style.place(prestige, (size.x - 452) / 2, top + (usable - height_plans) / 2, 452, height_plans)
 	Style.place(notice, (size.x - 420) / 2, board.position.y + header_height * factor + 4, 420, 78)
 	Style.place(message, 10, 1, 400, 76)
@@ -195,9 +212,12 @@ func _present() -> void:
 	words.language = settings.language
 	Paint.text_scale = 1.22 if settings.large_text else 1.0
 	Paint.resize_text(self)
-	Style.fit(district, words.text(region))
-	prev.accessibility_name = words.text("idle_previous")
-	next.accessibility_name = words.text("idle_forward")
+	overview.accessibility_name = words.text("idle_city")
+	overview.tooltip_text = words.text("idle_city")
+	plans.text = words.text("idle_plans")
+	for key in bookmarks:
+		bookmarks[key].text = words.text("idle_centre" if key == "centre" else "idle_district_" + key)
+	bookmarks.centre.accessibility_name = words.text("idle_focus_plant")
 	gear.accessibility_name = words.text("settings")
 	var names := {"centre": words.text("idle_centre"), "income": words.text("idle_income_plan"), "power": words.text("idle_power_plan")}
 	for id in session.ids:
@@ -207,12 +227,17 @@ func _present() -> void:
 		Style.fit(slot.get_node("Caption"), words.text(["idle_cash", "idle_rate", "idle_centre"][i]))
 	dock.names = names
 	prestige.names = names
+	_layout()
+	_region(neighborhood.district)
+	_render_map()
+
+
+func _render_map(new_link := "") -> void:
 	var sku: String = session.state.shop.selected
 	var theme_id: String = Ledger.products[sku].theme if sku != "" else ""
-	neighborhood.present(session, words, names, theme_id, region, districts[region], dock.goal.id)
-	_layout()
+	neighborhood.present(session, words, dock.names, theme_id, selection, dock.goal.id, new_link)
+	dock.present(selection)
 	_refresh()
-	_audio()
 	_focus_order()
 
 
@@ -223,115 +248,91 @@ func _refresh() -> void:
 	centre.accessibility_name = words.text("idle_centre") + " · " + power.text
 	var gain := session.pending()
 	var ready: bool = gain > 0 and session.state.prestige_unlocked
-	plans.text = words.text("idle_prestige") + (" +" + str(gain) if ready else "")
-	plans.add_theme_color_override("font_color", Style.GOLD if ready or session.state.unspent else Style.PAPER)
+	Style.fit_button(transfer, words.text("idle_prestige") + (" +" + str(gain) if ready else ""))
+	transfer.add_theme_color_override("font_color", Style.GOLD if ready else Style.PAPER)
+	plans.add_theme_color_override("font_color", Style.GOLD if session.state.unspent else Style.PAPER)
 	prestige.refresh()
-	var showed_action := dock.action.visible
+	var disabled := dock.action.disabled
 	dock.refresh()
-	if showed_action != dock.action.visible:
+	if disabled != dock.action.disabled:
 		_focus_order()
+	_show_notice()
+
+
+func _show_notice() -> void:
+	notice.visible = not shade.visible and (session.save_error != OK or _notice_ms > 0)
 	if session.save_error != OK:
 		message.text = words.text("idle_corrupt" if session.damaged else "idle_save_error")
-		notice.show()
-	elif Time.get_ticks_msec() >= _notice_until:
-		notice.hide()
 
 
 func _audio() -> void:
 	sound.configure(session.state.settings, suspended or _lost_focus)
-	sound.present(region, {"lines": {}}, false, shade.visible)
+	sound.present(region if region in districts else "cinar", {"lines": {}}, false, shade.visible)
 
 
-func _select(id: String) -> void:
+func _select(id: String, explicit := false) -> void:
 	var previous := selection
 	selection = id
-	_return_building = previous if id == "centre" and previous in session.ids and session.level(previous) == 0 else ""
-	dock.mode = dock.goal.mode if id == dock.goal.id else "one"
-	if id in session.ids and id not in districts[region]:
-		region = session.data.buildings[session.ids.find(id)].district
-		_present()
-	else:
+	if previous.is_empty() != id.is_empty():
 		_layout()
-		_focus_order()
-	if selection == "" and previous != "":
-		if previous == "centre":
-			centre.grab_focus()
-		elif previous in neighborhood.plots:
-			neighborhood.plots[previous].area.grab_focus()
+	if id:
+		neighborhood.frame_selection(id, explicit)
+	_render_map()
 
 
 func _buy(id: String, mode: String) -> void:
-	var income := session.income(id)
-	var connected := session.level(id) == 0
-	if id == "centre":
-		if not session.upgrade_centre(_now()):
-			_refresh()
-			return
-		if _return_building:
-			selection = _return_building
-			_return_building = ""
-		elif session.used() < session.capacity():
-			selection = ""
-	elif not session.buy(id, _now(), mode):
+	var connected := id != "centre" and session.level(id) == 0
+	var success := session.upgrade_centre(_now()) if id == "centre" else session.buy(id, _now(), mode)
+	if not success:
 		_refresh()
 		return
 	dock.goal = Goal.recommend(session)
-	_present()
+	_render_map(id if connected else "")
 	sound.cue("capacity" if id == "centre" else ("switch_on" if connected else "payment"))
-	if id != "centre" and not session.state.settings.reduced_motion:
-		neighborhood.celebrate(id, "+" + Amount.rate(session.income(id) - income, words))
 
 
 func _focus_order() -> void:
-	if shade.visible:
-		return
-	var buttons: Array[BaseButton] = [prev, next, plans, gear, centre, neighborhood.centre]
-	for plot in neighborhood.plots.values():
-		if plot.area.visible:
-			buttons.append(plot.area)
-	for btn in dock.choices.values():
-		if btn.visible:
-			buttons.append(btn)
-	if dock.close.visible:
-		buttons.append(dock.close)
-	if dock.action.visible:
-		buttons.append(dock.action)
-	Paint.focus_order(buttons)
+	if not shade.visible:
+		Paint.focus_order(Paint.focusable(board))
 
 
-func _open_prestige() -> void:
+func _open_popup(page: String) -> void:
+	_return_focus = {"reset": transfer, "plans": plans, "amounts": dock.info}[page]
+	var title := words.text("idle_permanent")
+	if page == "reset":
+		title = words.text("idle_reset_title" if session.state.prestige_unlocked and session.pending() else "idle_prestige")
+	elif page == "amounts":
+		title = dock.names[selection]
+	neighborhood.cancel_gesture()
 	shade.show()
-	prestige.show()
-	prestige.show_page()
+	notice.hide()
 	board.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	prestige.show()
+	prestige.show_page(page, title, dock.exact_lines() if page == "amounts" else [])
+	_layout()
 	_audio()
 
 
 func _transact(kind: String, key: String) -> void:
-	var success := false
-	var previous: int = session.state.claimed
-	match kind:
-		"reset": success = session.reset(_now())
-		"buy": success = session.buy_plan(key, _now())
-		"choose": success = session.pick_plan(key, _now())
+	if not prestige.visible:
+		return
+	var success := session.reset(_now()) if kind == "reset" else session.buy_plan(key, _now())
 	if not success:
 		_refresh()
 		return
-	if kind == "reset":
-		region = "cinar"
-		selection = ""
-		_return_building = ""
-		dock.mode = "one"
 	dock.goal = Goal.recommend(session)
-	_present()
-	match kind:
-		"reset": prestige.show_page("overview", "", words.text("idle_reset_done", {"n": session.state.claimed - previous}))
-		"buy": prestige.show_page("overview", "", words.text("idle_bought", {"name": dock.names[key]}))
-		"choose": prestige.show_page()
+	if kind == "reset":
+		_consumed_area = prestige.confirm.get_global_rect()
+		_consumed_until = Time.get_ticks_msec() + 350
+		_close_options()
+	_render_map()
 	sound.cue("transfer" if kind == "reset" else "payment")
 
 
 func _open_options() -> void:
+	_return_focus = gear
+	neighborhood.cancel_gesture()
+	notice.hide()
 	shade.show()
 	options.show()
 	options.show_options()
@@ -345,13 +346,13 @@ func _shade_input(event: InputEvent) -> void:
 
 
 func _close_options() -> void:
-	var sender := plans if prestige.visible else gear
 	prestige.hide()
 	options.hide()
 	shade.hide()
 	board.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
 	_focus_order()
-	sender.grab_focus()
+	_return_focus.grab_focus()
+	_show_notice()
 	_audio()
 
 
@@ -376,8 +377,8 @@ func _import_legacy() -> void:
 func _offline_notice() -> void:
 	if session.offline_gain != "0":
 		message.text = words.text("idle_offline", {"n": Amount.short(session.offline_gain, words)})
-		_notice_until = Time.get_ticks_msec() + 3200
-		notice.show()
+		_notice_ms = 3200.0
+		_show_notice()
 
 
 # Use wall time only when entering the app. Frame rate and changes to the
@@ -392,14 +393,28 @@ func _now() -> int:
 	return _epoch + Time.get_ticks_msec() - _started_ms
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if suspended:
 		return
 	var now := _now()
-	if now - _last_update >= 250:
+	if notice.visible and _notice_ms > 0:
+		_notice_ms -= delta * 1000
+		if _notice_ms <= 0:
+			_show_notice()
+	if now - _last_update >= 65:
 		_last_update = now
-		session.tick(now)
-		_refresh()
+		if session.tick(now) or now - _last_refresh >= 500:
+			_last_refresh = now
+			_refresh()
+		else:
+			dock.refresh_phase()
+
+
+func _input(event: InputEvent) -> void:
+	# A second tap at the old confirmation must not select the plot underneath.
+	if Time.get_ticks_msec() < _consumed_until and (event is InputEventScreenTouch or event is InputEventMouseButton):
+		if _consumed_area.has_point(event.position) and event.pressed:
+			get_viewport().set_input_as_handled()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -410,7 +425,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _back() -> void:
 	if prestige.visible:
-		prestige.back()
+		_close_options()
 	elif options.visible:
 		options.back()
 	elif selection != "":
@@ -427,6 +442,7 @@ func _background(inactive: bool) -> void:
 	suspended = inactive
 	OS.low_processor_usage_mode = suspended
 	if suspended:
+		neighborhood.cancel_gesture()
 		session.flush(_now())
 		board.process_mode = Node.PROCESS_MODE_DISABLED
 	else:

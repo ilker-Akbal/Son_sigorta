@@ -1,18 +1,18 @@
 {
-  "schema_version": 1,
-  "candidate": "2026-12-27-v1",
+  "schema_version": 3,
+  "candidate": "2026-12-27-v3",
   "note": "Building and district IDs match the local game. All money fields are decimal strings.",
   "parameters": {
     "connection_base": 100,
     "connection_growth": 6,
     "income_growth": 3,
     "upgrade_growth": "1.08",
-    "centre_base": 100,
+    "centre_base": 250,
     "centre_growth": 4,
     "prestige_scale": 100000000,
-    "max_level": 200,
-    "prestige_catalogue_budget": 44,
-    "offline_limit_seconds": 28800
+    "offline_limit_seconds": 28800,
+    "physical_final_level": 200,
+    "after_final_batch": 50
   },
   "income_milestones": [
     {
@@ -40,38 +40,38 @@
     "capacity_per_level": 2,
     "power_perk_multiplier": 2,
     "ordinary_next_upgrade_prices": {
-      "0": "100",
-      "1": "400",
-      "2": "1600",
-      "3": "6400",
-      "4": "25600",
-      "5": "102400",
-      "6": "409600",
-      "7": "1638400",
-      "8": "6553600",
-      "9": "26214400",
-      "10": "104857600",
-      "11": "419430400",
-      "12": "1677721600",
-      "13": "6710886400",
-      "14": "26843545600",
-      "15": "107374182400",
-      "16": "429496729600",
-      "17": "1717986918400",
-      "18": "6871947673600",
-      "19": "27487790694400",
-      "20": "109951162777600",
-      "21": "439804651110400",
-      "22": "1759218604441600",
-      "23": "7036874417766400",
-      "24": "28147497671065600",
-      "25": "112589990684262400",
-      "26": "450359962737049600",
-      "27": "1801439850948198400",
-      "28": "7205759403792793600"
+      "0": "250",
+      "1": "1000",
+      "2": "4000",
+      "3": "16000",
+      "4": "64000",
+      "5": "256000",
+      "6": "1024000",
+      "7": "4096000",
+      "8": "16384000",
+      "9": "65536000",
+      "10": "262144000",
+      "11": "1048576000",
+      "12": "4194304000",
+      "13": "16777216000",
+      "14": "67108864000",
+      "15": "268435456000",
+      "16": "1073741824000",
+      "17": "4294967296000",
+      "18": "17179869184000",
+      "19": "68719476736000",
+      "20": "274877906944000",
+      "21": "1099511627776000",
+      "22": "4398046511104000",
+      "23": "17592186044416000",
+      "24": "70368744177664000",
+      "25": "281474976710656000",
+      "26": "1125899906842624000",
+      "27": "4503599627370496000",
+      "28": "18014398509481984000"
     }
   },
-  "prestige": {
+  "v2_prestige": {
     "eligible_earnings_scale": "100000000",
     "max_lifetime_points": 44,
     "unlock_connected_buildings": 6,
@@ -138,6 +138,36 @@
     "per_building_income_perk_price": 1,
     "per_building_income_perk_max_rank": 1,
     "building_multiplier": 2
+  },
+  "prestige": {
+    "eligible_earnings_scale": "100000000",
+    "unlock_connected_buildings": 6,
+    "power_perk_price": 8,
+    "power_perk_max_rank": 1,
+    "per_building_income_perk_max_rank": 1,
+    "building_multiplier": 2,
+    "district_bases": {
+      "cinar": 6,
+      "market": 9,
+      "pier": 12,
+      "industry": 18
+    },
+    "building_prices": {
+      "cinar": 2,
+      "market": 3,
+      "pier": 4,
+      "industry": 6
+    },
+    "global_first_price": 3
+  },
+  "production": {
+    "duration_per_mille": [
+      1000,
+      750,
+      500,
+      250
+    ],
+    "minimum_ms": 1000
   },
   "buildings": [
     {
@@ -350,7 +380,8 @@
         "199": "41486194"
       },
       "id": "bakery",
-      "district": "cinar"
+      "district": "cinar",
+      "cycle_seconds": 4
     },
     {
       "candidate_id": "building_02",
@@ -562,7 +593,8 @@
         "199": "124458580"
       },
       "id": "apartment",
-      "district": "cinar"
+      "district": "cinar",
+      "cycle_seconds": 6
     },
     {
       "candidate_id": "building_03",
@@ -774,7 +806,8 @@
         "199": "373375740"
       },
       "id": "grocery",
-      "district": "cinar"
+      "district": "cinar",
+      "cycle_seconds": 4
     },
     {
       "candidate_id": "building_04",
@@ -986,7 +1019,8 @@
         "199": "1120127219"
       },
       "id": "tea",
-      "district": "cinar"
+      "district": "cinar",
+      "cycle_seconds": 6
     },
     {
       "candidate_id": "building_05",
@@ -1198,7 +1232,8 @@
         "199": "3360381657"
       },
       "id": "workshop",
-      "district": "cinar"
+      "district": "cinar",
+      "cycle_seconds": 8
     },
     {
       "candidate_id": "building_06",
@@ -1410,7 +1445,8 @@
         "199": "10081144969"
       },
       "id": "tram",
-      "district": "cinar"
+      "district": "cinar",
+      "cycle_seconds": 10
     },
     {
       "candidate_id": "building_07",
@@ -1622,7 +1658,8 @@
         "199": "30243434906"
       },
       "id": "greengrocer",
-      "district": "market"
+      "district": "market",
+      "cycle_seconds": 4
     },
     {
       "candidate_id": "building_08",
@@ -1834,7 +1871,8 @@
         "199": "90730304717"
       },
       "id": "florist",
-      "district": "market"
+      "district": "market",
+      "cycle_seconds": 6
     },
     {
       "candidate_id": "building_09",
@@ -2046,7 +2084,8 @@
         "199": "272190914151"
       },
       "id": "restaurant",
-      "district": "market"
+      "district": "market",
+      "cycle_seconds": 6
     },
     {
       "candidate_id": "building_10",
@@ -2258,7 +2297,8 @@
         "199": "816572742452"
       },
       "id": "market_depot",
-      "district": "market"
+      "district": "market",
+      "cycle_seconds": 8
     },
     {
       "candidate_id": "building_11",
@@ -2470,7 +2510,8 @@
         "199": "2449718227356"
       },
       "id": "bazaar",
-      "district": "market"
+      "district": "market",
+      "cycle_seconds": 8
     },
     {
       "candidate_id": "building_12",
@@ -2682,7 +2723,8 @@
         "199": "7349154682068"
       },
       "id": "square",
-      "district": "market"
+      "district": "market",
+      "cycle_seconds": 10
     },
     {
       "candidate_id": "building_13",
@@ -2894,7 +2936,8 @@
         "199": "22047464046202"
       },
       "id": "fishmonger",
-      "district": "pier"
+      "district": "pier",
+      "cycle_seconds": 4
     },
     {
       "candidate_id": "building_14",
@@ -3106,7 +3149,8 @@
         "199": "66142392138605"
       },
       "id": "cold_storage",
-      "district": "pier"
+      "district": "pier",
+      "cycle_seconds": 8
     },
     {
       "candidate_id": "building_15",
@@ -3318,7 +3362,8 @@
         "199": "198427176415814"
       },
       "id": "dock_office",
-      "district": "pier"
+      "district": "pier",
+      "cycle_seconds": 6
     },
     {
       "candidate_id": "building_16",
@@ -3530,7 +3575,8 @@
         "199": "595281529247441"
       },
       "id": "warehouse",
-      "district": "pier"
+      "district": "pier",
+      "cycle_seconds": 8
     },
     {
       "candidate_id": "building_17",
@@ -3742,7 +3788,8 @@
         "199": "1785844587742321"
       },
       "id": "crane",
-      "district": "pier"
+      "district": "pier",
+      "cycle_seconds": 10
     },
     {
       "candidate_id": "building_18",
@@ -3954,7 +4001,8 @@
         "199": "5357533763226963"
       },
       "id": "ferry",
-      "district": "pier"
+      "district": "pier",
+      "cycle_seconds": 10
     },
     {
       "candidate_id": "building_19",
@@ -4166,7 +4214,8 @@
         "199": "16072601289680887"
       },
       "id": "garage",
-      "district": "industry"
+      "district": "industry",
+      "cycle_seconds": 6
     },
     {
       "candidate_id": "building_20",
@@ -4378,7 +4427,8 @@
         "199": "48217803869042659"
       },
       "id": "textile",
-      "district": "industry"
+      "district": "industry",
+      "cycle_seconds": 6
     },
     {
       "candidate_id": "building_21",
@@ -4590,7 +4640,8 @@
         "199": "144653411607127975"
       },
       "id": "press",
-      "district": "industry"
+      "district": "industry",
+      "cycle_seconds": 8
     },
     {
       "candidate_id": "building_22",
@@ -4802,7 +4853,8 @@
         "199": "433960234821383925"
       },
       "id": "heat_oven",
-      "district": "industry"
+      "district": "industry",
+      "cycle_seconds": 10
     },
     {
       "candidate_id": "building_23",
@@ -5014,7 +5066,8 @@
         "199": "1301880704464151775"
       },
       "id": "assembly",
-      "district": "industry"
+      "district": "industry",
+      "cycle_seconds": 8
     },
     {
       "candidate_id": "building_24",
@@ -5226,7 +5279,8 @@
         "199": "3905642113392455324"
       },
       "id": "factory",
-      "district": "industry"
+      "district": "industry",
+      "cycle_seconds": 10
     }
   ]
 }

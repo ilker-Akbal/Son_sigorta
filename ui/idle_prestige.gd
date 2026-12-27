@@ -1,6 +1,5 @@
 extends PanelContainer
-## Lifetime production, issued points and available points are distinct.
-## All writes are delegated to the session, even when this panel stays open.
+## One confirmation for a reset. Plans update in place, even while scrolled.
 signal dismissed
 signal transact(kind: String, key: String)
 
@@ -15,235 +14,171 @@ var session: Session
 var words: Words
 var names: Dictionary
 var districts: Dictionary
-var page := "overview"
-var key := ""
+var page := ""
+var tab := "general"
+var close: Button
+var confirm: Button
+var cancel: Button
+var tabs := {}
+var cards := {}
 var body: VBoxContainer
-var scroll := ScrollContainer.new()
+var scroll: ScrollContainer
 var _layout := VBoxContainer.new()
 var _stats: Label
-var _dynamic := {}
-var _last_pending := -1
-var _scroll_memory := 0
+var _details: Label
+var _error: Label
 
 
 func _ready() -> void:
 	add_theme_stylebox_override("panel", Paint.box(Style.INK, 24, Style.EDGE, 2))
-	add_child(Paint.margins(_layout, 18, 16))
+	add_child(Paint.margins(_layout, 16, 16))
 	Paint.spacing(_layout, 10)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.follow_focus = true
-	scroll.size_flags_vertical = SIZE_EXPAND_FILL
-	_layout.add_child(scroll)
 
 
-func back() -> void:
-	match page:
-		"confirm": show_page()
-		"plan": show_page("list")
-		"list": show_page()
-		_: dismissed.emit()
+func _line(parent: Control, title: String, pt: int, tone: Color, bold := false, wrap := false) -> Label:
+	var line := Style.label(parent, title, pt, tone, bold)
+	Paint.spread(line)
+	if wrap:
+		line.clip_text = false
+		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return line
 
 
-func show_page(next := "overview", id := "", notice := "") -> void:
-	if page == "list":
-		_scroll_memory = scroll.scroll_vertical
-	if next == "overview":
-		_scroll_memory = 0
+func show_page(next: String, title: String, amounts: Array = []) -> void:
 	page = next
-	key = id
-	_dynamic.clear()
-	if body:
-		scroll.remove_child(body)
-		body.queue_free()
-	_layout.remove_child(scroll)
+	tabs.clear()
+	cards.clear()
 	for child in _layout.get_children():
 		_layout.remove_child(child)
 		child.queue_free()
 	var row := HBoxContainer.new()
 	_layout.add_child(row)
-	var title := Style.label(row, words.text("idle_prestige"), 24, Style.PAPER, true)
-	Paint.spread(title)
-	var close := Style.button(row, "ClosePrestige", "", dismissed.emit)
+	_line(row, title, 23, Style.PAPER, true)
+	close = Style.button(row, "ClosePrestige", "", dismissed.emit)
 	close.accessibility_name = words.text("close")
 	close.custom_minimum_size = Vector2(48, 48)
 	Style.place(Style.mark(close, "close", Style.PAPER), 11, 11, 26, 26)
-	_stats = _label(_layout, "", 16, Style.MINT, true)
-	var tabs := HBoxContainer.new()
-	Paint.spacing(tabs, 8)
-	_layout.add_child(tabs)
-	for tab in ["overview", "list"]:
-		var selected: bool = (tab == "overview") == (page in ["overview", "confirm"])
-		var btn := Style.button(tabs, tab, words.text("idle_reset" if tab == "overview" else "idle_plans"), show_page.bind(tab), selected, 17)
-		Paint.spread(btn)
-		btn.custom_minimum_size.y = 48
+	if page == "plans":
+		_stats = _line(_layout, "", 18, Style.GOLD, true)
+		var navigation := HBoxContainer.new()
+		Paint.spacing(navigation, 4)
+		_layout.add_child(navigation)
+		for id in ["general"] + districts.keys():
+			var label: String = "idle_general" if id == "general" else "idle_district_" + id
+			var button := Style.button(navigation, id, words.text(label), _select.bind(id), false, 15)
+			button.custom_minimum_size.y = 48
+			Paint.spread(button)
+			tabs[id] = button
+	scroll = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	_layout.add_child(scroll)
 	body = VBoxContainer.new()
 	Paint.spread(body)
-	Paint.spacing(body, 12)
+	Paint.spacing(body, 10)
 	scroll.add_child(body)
-	body.add_child(Paint.gap(3))
-	if notice:
-		_label(body, notice, 18, Style.MINT, true)
+	_error = _line(_layout, "", 15, Style.GOLD, false, true)
+	_error.hide()
 	match page:
-		"overview", "confirm": _overview()
-		"list": _catalogue()
-		"plan": _plan()
-	_last_pending = session.pending()
-	refresh()
-	Paint.focus_order(Paint.focusable(_layout))
+		"reset":
+			_stats = _line(body, "", 22, Style.GOLD, true, true)
+			_details = _line(body, "", 17, Style.DIM, false, true)
+			var buttons := HBoxContainer.new()
+			Paint.spacing(buttons, 10)
+			_layout.add_child(buttons)
+			cancel = Style.button(buttons, "Cancel", words.text("cancel"), dismissed.emit)
+			cancel.custom_minimum_size = Vector2(144, 54)
+			confirm = Style.button(buttons, "Reset", words.text("idle_reset_ok"), _reset, true)
+			Paint.spread(confirm)
+			refresh()
+		"plans":
+			_select(tab)
+		"amounts":
+			for entry in amounts:
+				_line(body, entry[0], 16, Style.DIM, true)
+				_line(body, entry[1], 19, Style.MINT, true, true)
+	Paint.focus_order(Paint.focusable(self))
 	close.grab_focus()
-	scroll.set_deferred("scroll_vertical", _scroll_memory if page == "list" else 0)
 
 
-func _label(parent: Node, text: String, pt: int, color: Color, bold := false) -> Label:
-	var label := Paint.label(pt, color, bold, true)
-	label.text = text
-	parent.add_child(label)
-	return label
-
-
-func _command(id: String, text: String, callback: Callable, accent := false) -> Button:
-	var button := Style.button(body, id, text, callback, accent, 17)
-	button.custom_minimum_size.y = 54
-	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	return button
-
-
-func _overview() -> void:
-	var s := session.state
-	var config: Dictionary = session.data.prestige
-	if not s.prestige_unlocked:
-		var count := 0
-		for id in districts.cinar:
-			count += int(session.level(id) > 0)
-		_label(body, words.text("idle_opening", {"n": count, "goal": int(config.unlock_connected_buildings)}), 19, Style.GOLD, true)
-		_label(body, words.text("idle_access"), 16, Style.DIM)
-	else:
-		_dynamic.reward = _label(body, "", 21, Style.GOLD, true)
-	_dynamic.earned = _label(body, "", 16, Style.PAPER, true)
-	if page == "confirm":
-		_dynamic.loss = _label(body, "", 17, Style.GOLD)
-		_label(body, words.text("idle_reset_keep"), 17, Style.PAPER)
-		_label(body, words.text("idle_restart", {"rate": Amount.rate(session.revenue(session.ids[0], 1), words)}), 17, Style.MINT)
-		_command("ConfirmReset", words.text("idle_reset_ok"), transact.emit.bind("reset", ""), true)
-		_command("CancelReset", words.text("cancel"), back)
+func _reset() -> void:
+	if not visible or page != "reset" or confirm.disabled:
 		return
-	if s.prestige_unlocked and session.pending() > 0:
-		_command("Preview", words.text("idle_preview"), show_page.bind("confirm"), true)
-	if s.claimed == int(config.max_lifetime_points):
-		_label(body, words.text("idle_done"), 17, Style.MINT)
-	elif session.points(s.earned) < int(config.max_lifetime_points):
-		_dynamic.next = _label(body, "", 16, Style.DIM)
-		var gauge := ProgressBar.new()
-		gauge.show_percentage = false
-		gauge.custom_minimum_size.y = 9
-		gauge.max_value = 1.0
-		gauge.step = 0.0001
-		gauge.add_theme_stylebox_override("background", Paint.box(Style.SLATE, 5))
-		gauge.add_theme_stylebox_override("fill", Paint.box(Style.MINT, 5))
-		body.add_child(gauge)
-		_dynamic.gauge = gauge
-	if s.goal:
-		_label(body, words.text("idle_goal"), 16, Style.GOLD, true)
-		_plan_row(s.goal)
-		_dynamic.missing = _label(body, "", 17, Style.DIM)
-	_command("Return", words.text("idle_new_run"), dismissed.emit)
+	confirm.disabled = true
+	transact.emit("reset", "")
 
 
-func _catalogue() -> void:
-	for plan in ["income", "power"]:
-		_plan_row(plan)
-	for district in districts:
-		_label(body, words.text(district), 17, Style.GOLD, true)
-		for id in districts[district]:
-			_plan_row(id)
-
-
-func _plan_row(id: String) -> void:
-	var cost := session.plan_cost(id)
-	var price := words.text("idle_point", {"n": cost}) if cost else words.text("idle_owned")
-	var title: String = names[id] + "  ·  " + price
-	if page == "list" and session.state.goal == id:
-		title = words.text("idle_goal") + "  ›  " + title
-	var button := _command("plan_" + id, title, show_page.bind("plan", id), id == session.state.goal)
-	if cost > 0 and session.state.unspent >= cost and id != session.state.goal:
-		button.add_theme_color_override("font_color", Style.MINT)
-
-
-func _plan() -> void:
-	var cost := session.plan_cost(key)
-	var config: Dictionary = session.data.prestige
-	var current: int
-	var after: int
-	_label(body, names[key], 22, Style.GOLD, true)
-	if key == "power":
-		current = session.capacity()
-		after = current * int(session.data.centre.power_perk_multiplier) if cost else current
-		_label(body, words.text("idle_capacity") + "   " + str(current) + (" → " + str(after) if cost else ""), 19, Style.MINT, true)
-		_label(body, words.text("idle_power_text"), 16, Style.DIM)
+func _select(id: String) -> void:
+	tab = id
+	for key in tabs:
+		for state in ["normal", "pressed", "hover"]:
+			tabs[key].add_theme_stylebox_override(state, Paint.box(Style.SLATE if key == tab else Style.BASE, 12, Style.MINT if key == tab else Style.EDGE, 2 if key == tab else 1))
+	for child in body.get_children():
+		body.remove_child(child)
+		child.queue_free()
+	cards.clear()
+	if tab == "general":
+		_card("income", names.income)
+		_card("power", names.power)
+		_line(body, words.text("idle_plan_hint"), 16, Style.DIM, false, true)
+		_line(body, words.text("idle_power_text"), 16, Style.DIM, false, true)
 	else:
-		var ranks: Array = config.global_income_multipliers
-		var rank: int = session.state.global_rank
-		if key == "income":
-			current = int(ranks[rank])
-			after = int(ranks[rank + 1]) if cost else current
-		else:
-			after = int(config.building_multiplier)
-			current = 1 if cost else after
-		var multiplier := "×" + str(current) + (" → ×" + str(after) if cost else "")
-		_label(body, words.text("idle_plan_level") + "   " + multiplier, 18, Style.PAPER, true)
-		var before := session.rate() if key == "income" else session.income(key)
-		@warning_ignore("integer_division")
-		var result := before * after / current
-		var effect := Amount.rate(before, words) + (" → " + Amount.rate(result, words) if cost else "")
-		_label(body, effect, 19, Style.MINT, true)
-		if cost:
-			_label(body, words.text("idle_add_rate", {"n": Amount.rate(result - before, words)}), 16, Style.DIM)
-	if cost == 0:
-		_label(body, words.text("idle_owned"), 18, Style.MINT, true)
-	else:
-		_label(body, words.text("idle_cost") + "   " + words.text("idle_point", {"n": cost}), 18, Style.GOLD, true)
-		_dynamic.missing = _label(body, "", 17, Style.DIM)
-		if session.state.unspent >= cost:
-			_command("BuyPlan", words.text("idle_cost_point", {"n": cost}), transact.emit.bind("buy", key), true)
-		elif session.state.unspent + session.pending() >= cost and session.state.prestige_unlocked:
-			_command("Preview", words.text("idle_preview"), show_page.bind("confirm"), true)
-		if session.state.goal != key:
-			_command("PickPlan", words.text("idle_choose"), transact.emit.bind("choose", key))
-		else:
-			_label(body, words.text("idle_chosen"), 16, Style.MINT, true)
-	_command("AllPlans", words.text("idle_plans"), back)
+		_card(tab, words.text("idle_district_bonus"))
+		for key in districts[tab]:
+			_card(key, names[key])
+	scroll.scroll_vertical = 0
+	refresh()
+	Paint.focus_order(Paint.focusable(self))
+
+
+func _card(key: String, title: String) -> void:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", Paint.box(Style.BASE, 16, Style.EDGE, 1))
+	body.add_child(panel)
+	var row := HBoxContainer.new()
+	Paint.spacing(row, 6)
+	panel.add_child(Paint.margins(row, 10, 8))
+	var box := VBoxContainer.new()
+	Paint.spread(box)
+	row.add_child(box)
+	_line(box, title, 17, Style.PAPER, true, true)
+	var effect := _line(box, "", 16, Style.MINT, true, true)
+	var button := Style.button(row, "Buy_" + key, "", transact.emit.bind("buy", key), true, 16)
+	button.custom_minimum_size = Vector2(141, 50)
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	button.add_theme_color_override("font_disabled_color", Style.DIM)
+	cards[key] = {"effect": effect, "button": button, "title": title}
 
 
 func refresh() -> void:
-	if not visible or not body:
+	if not visible:
 		return
-	var s := session.state
-	var gain := session.pending()
-	if _last_pending != gain and page in ["overview", "plan"]:
-		show_page(page, key)
-		return
-	var catalogue: Dictionary = session.data.prestige
-	_stats.text = "   ·   ".join([words.text("idle_available", {"n": s.unspent}), words.text("idle_pending", {"n": gain}), words.text("idle_awarded", {"n": s.claimed, "cap": int(catalogue.max_lifetime_points)})])
-	if _dynamic.has("earned"):
-		_dynamic.earned.text = words.text("idle_earned") + "   " + Amount.full(s.earned, words)
-	if _dynamic.has("reward"):
-		_dynamic.reward.text = words.text("idle_gain", {"n": gain})
-	if _dynamic.has("loss"):
-		var connected := session.ids.filter(func(id: String): return session.level(id) > 0).size()
-		_dynamic.loss.text = words.text("idle_reset_loss", {"cash": Amount.full(s.balance, words), "level": s.centre, "n": connected})
-	if _dynamic.has("next"):
-		var reached := session.points(s.earned)
-		var threshold: String = catalogue.thresholds[str(reached + 1)]
-		var base: String = catalogue.thresholds[str(reached)]
-		_dynamic.gauge.value = Money.sub(s.earned, base).to_float() / Money.sub(threshold, base).to_float()
-		_dynamic.next.text = words.text("idle_next_point", {"n": Amount.short(Money.sub(threshold, s.earned), words)})
-	if _dynamic.has("missing"):
-		var target: String = key if page == "plan" else s.goal
-		var left := session.plan_cost(target) - int(s.unspent)
-		if left <= 0:
-			_dynamic.missing.text = words.text("idle_can_take")
-		elif left <= gain:
-			_dynamic.missing.text = words.text("idle_can_reset" if s.prestige_unlocked else "idle_access")
-		else:
-			_dynamic.missing.text = words.text("idle_shortfall", {"p": left - gain, "n": Amount.short(session.plan_target(target), words)})
+	_error.visible = session.save_error != OK
+	if _error.visible:
+		_error.text = words.text("idle_corrupt" if session.damaged else "idle_save_error")
+	if page == "reset":
+		var unlocked: bool = session.state.prestige_unlocked
+		var gain := session.pending()
+		var ready := unlocked and gain > 0
+		_stats.visible = ready
+		_stats.text = words.text("idle_gain", {"n": gain})
+		_details.text = words.text("idle_reset_effect") if ready else (words.text("idle_next_point", {"n": Amount.short(session.next_point_target(), words)}) if unlocked else words.text("idle_access"))
+		confirm.visible = ready
+		confirm.disabled = not ready or session.damaged
+		cancel.text = words.text("cancel" if ready else "idle_new_run")
+	elif page == "plans":
+		_stats.text = words.text("idle_banked", {"n": session.state.unspent})
+		for key in cards:
+			var card: Dictionary = cards[key]
+			var price := session.plan_cost(key)
+			var current := session.plan_multiplier(key)
+			var effect := "×" + Amount.short(current, words)
+			if key == "income" or key in districts:
+				effect = words.text("idle_rank", {"n": session.plan_rank(key)}) + "   " + effect
+			if price:
+				effect += " → ×" + Amount.short(Money.twice(current, 1), words)
+			card.effect.text = effect
+			Style.fit_button(card.button, words.text("idle_cost_point", {"n": price}) if price else words.text("idle_owned"))
+			card.button.disabled = not price or price > session.state.unspent or session.damaged
+			card.button.accessibility_name = card.title + " · " + effect + " · " + card.button.text
