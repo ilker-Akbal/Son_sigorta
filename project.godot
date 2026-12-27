@@ -5,6 +5,7 @@ config_version=5
 config/name="Son Sigorta"
 config/description="Elektriği getir, işletmeleri büyüt, mahalleyi canlandır."
 config/version="1.0.0"
+config/privacy_policy_url="https://github.com/ilker-Akbal/Son_sigorta/blob/release/idle-store-146/PRIVACY.md"
 run/main_scene="res://ui/idle.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://art/icon.png"

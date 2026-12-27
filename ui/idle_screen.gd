@@ -537,7 +537,7 @@ func _confirm() -> void:
 		"store":
 			shop.restore()
 		"privacy":
-			OS.shell_open("https://github.com/ilker-Akbal/Son_sigorta/issues/new")
+			OS.shell_open(str(ProjectSettings.get_setting("application/config/privacy_policy_url", "https://github.com/ilker-Akbal/Son_sigorta/blob/release/idle-store-146/PRIVACY.md")))
 		"monument":
 			if session.build_monument(offers.kind, _now()):
 				_built_site = true

@@ -120,7 +120,7 @@ func present(which: String, key := "") -> void:
 			header.text = words.text("idle_privacy")
 			_text(content, words.text("idle_data"), Style.PAPER, 17)
 			_text(content, words.text("idle_report"), Style.DIM, 17)
-			primary.text = words.text("idle_support")
+			primary.text = words.text("idle_policy")
 			back.text = words.text("close")
 	refresh()
 	Paint.focus_order(Paint.focusable(self))

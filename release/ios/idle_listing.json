@@ -4,13 +4,13 @@
     "keywords": "enerji,şehir,elektrik,şebeke,mahalle,yönetim,simülasyon,işletme,prestij,idle",
     "description": "Çınar’daki fırına elektrik ver ve ilk kazancınla bir sonraki bağlantıyı kur. Şebekende yer kalmadığında merkezin kapasitesini artır ya da çalışan bir binayı geliştir. Bina seviyeleri yükselse de güç ihtiyacı değişmez.\n\nHaritada Çınar, Pazar, İskele ve Sanayi’yi keşfet. 24 binayı tek tek aydınlat, üretim döngülerini takip et ve yeni yatırımlarını seç. Oyundan uzaktayken de sekiz saate kadar gelir birikir.\n\nBir mahalledeki altı binayı da 200. seviyeye getirince anıtını inşa edebilirsin. Çınar’daki saat kulesi gibi her anıt, kendi mahallesinde üretim hızını kalıcı olarak ikiye katlar.\n\nŞehri devrederek prestij puanı kazan. Bir binanın gelirini artıran, merkeze ek kapasite sağlayan veya tüm şehre katkıda bulunan kalıcı planlarla yeniden başla.\n\nOyun reklamlar ve isteğe bağlı uygulama içi satın alımlar içerir. Tek seferlik Reklamları Kaldır satın alımı, banner ve otomatik tam ekran reklamları kaldırır. Ödüllü reklamları izlemek her zaman isteğe bağlıdır.",
     "supportUrl": "https://github.com/ilker-Akbal/Son_sigorta/blob/feat/idle-rework/SUPPORT.md",
-    "privacyPolicyUrl": "https://github.com/ilker-Akbal/Son_sigorta/blob/feat/idle-rework/PRIVACY.md"
+    "privacyPolicyUrl": "https://github.com/ilker-Akbal/Son_sigorta/blob/release/idle-store-146/PRIVACY.md"
   },
   "en-US": {
     "subtitle": "Power a growing city",
     "keywords": "electricity,grid,energy,idle,builder,management,simulator,upgrade,prestige,district",
     "description": "Bring power to the bakery in Çınar and use its earnings to connect the next building. When the grid fills up, expand the power station or upgrade a building you already serve. Higher levels earn more without using extra capacity.\n\nExplore Çınar, Market, Harbor and Industry on a single map. Light up 24 buildings, follow their production cycles and decide where to invest next. Your city keeps earning for up to eight hours while you’re away.\n\nGet all six buildings in a district to level 200 to unlock its monument. Each one, from the clock tower in Çınar to the lighthouse in Harbor, permanently doubles production speed in its own district.\n\nReset your city to earn prestige points. Start again with permanent plans that boost a single building, expand grid capacity or raise income across the city.\n\nThe game contains ads and optional in-app purchases. The one-time Remove Ads purchase removes banner and automatic full-screen ads. Rewarded ads remain optional.",
     "supportUrl": "https://github.com/ilker-Akbal/Son_sigorta/blob/feat/idle-rework/SUPPORT.md",
-    "privacyPolicyUrl": "https://github.com/ilker-Akbal/Son_sigorta/blob/feat/idle-rework/PRIVACY.md"
+    "privacyPolicyUrl": "https://github.com/ilker-Akbal/Son_sigorta/blob/release/idle-store-146/PRIVACY.md"
   }
 }

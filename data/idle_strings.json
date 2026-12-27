@@ -171,6 +171,7 @@
   "idle_cash_pack": ["{n} Kasa Parası", "{n} Credits"],
   "idle_restoring": ["Satın almalar kontrol ediliyor…", "Checking purchases…"],
   "idle_privacy": ["Gizlilik ve destek", "Privacy & support"],
+  "idle_policy": ["Gizlilik politikasını aç", "Open privacy policy"],
   "idle_choices": ["Reklam tercihleri", "Ad privacy options"],
   "idle_data": ["İlerleme bu cihazda saklanır. Mobil reklam hizmeti cihaz ve ağ bilgilerini, reklam etkileşimlerini ve tanılama verilerini işleyebilir. Satın alma işlemlerini mağaza doğrular.", "Progress is saved on this device. Mobile ad services may process device and network information, ad interactions and diagnostics. Purchases are verified through the store."],
   "idle_report": ["Uygunsuz bir reklam için reklamın bilgi simgesini kullan veya destek sayfasında saat ve oyun ekranını bildir. Kimlik veya ödeme bilgisi paylaşma.", "Use the ad info icon to report an inappropriate ad, or share the time and game screen on our support page. Do not post personal or payment details."],
