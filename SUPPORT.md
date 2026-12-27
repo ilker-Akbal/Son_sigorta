@@ -2,6 +2,10 @@
 
 ## Türkçe
 
+Geliştirici ve hak sahibi: **İlker Akbal**.
+
+Özel destek için **[ilkerakbal2@gmail.com](mailto:ilkerakbal2@gmail.com)** adresine yazabilirsin. Sorunu, uygulama sürümünü, cihaz modelini ve yaklaşık zamanı belirtmen yardımcı olur. Hesap şifreni, doğrulama kodlarını veya ödeme kartı bilgilerini gönderme.
+
 - Yeni bağlantı için bina simgesine dokun. Yeterli paran varsa ve merkezde boş güç varsa bağlantı kurulur. Bağlı binaları geliştirmek ek güç gerektirmez.
 - Fiyatları ve Reklamları Kaldır seçeneğini sağ üstteki **Ayarlar → Mağaza** ekranında bulabilirsin. Bu tek seferlik satın alma alt bant ve otomatik tam ekran reklamları kaldırır. Ödüllü videolar isteğe bağlı kalır.
 - Aynı mağaza hesabını kullanarak **Satın almaları geri yükle** düğmesine dokun. Bu işlem kalıcı ürünleri kontrol eder. Harcanabilir paketleri yeniden vermez. Kayıtlar cihazdadır. Uygulamayı kaldırmak ilerlemeyi ve cihazdaki harcanmamış bakiyeyi silebilir.
@@ -12,6 +16,10 @@
 [Gizlilik](PRIVACY.md)
 
 ## English
+
+Developer and rights holder: **İlker Akbal**.
+
+For private support, email **[ilkerakbal2@gmail.com](mailto:ilkerakbal2@gmail.com)**. Describe the issue and include the app version, device model and approximate time. Do not send account passwords, verification codes or payment card details.
 
 - Tap a building to connect it. You need coins and enough spare capacity at the power station. Upgrading an existing business uses no extra power.
 - Open **Settings → Shop** in the upper right to see local prices and Remove Ads. This one-time purchase removes banners and automatic full-screen ads. Rewarded videos remain optional.
