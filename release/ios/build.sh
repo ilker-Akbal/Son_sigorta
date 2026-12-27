@@ -12,11 +12,11 @@ team="${SON_SIGORTA_APPLE_TEAM_ID:?Enter the Apple Team ID for Son Sigorta}"
 [[ "$team" =~ ^[A-Z0-9]{10}$ ]] || { printf 'The Apple Team ID must have ten characters.\n' >&2; exit 2; }
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 godot="${SON_SIGORTA_GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
-output="$root/build/releases/1.0.0-RC2/ios"
-stage="$(mktemp -d "${TMPDIR:-/tmp}/sons-rc2.XXXXXXXX")"
+output="$root/build/idle-v3-2/ios"
+stage="$(mktemp -d "${TMPDIR:-/tmp}/sons-idle.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 
-build_number="${SON_SIGORTA_IOS_BUILD:-4}"
+build_number="${SON_SIGORTA_IOS_BUILD:-5}"
 [[ "$build_number" =~ ^[1-9][0-9]{0,3}$ ]] || { printf 'Expected an iOS build number from 1 through 9999.\n' >&2; exit 2; }
 
 sdk=iphoneos
@@ -72,14 +72,17 @@ ios_sdk="$(xcrun --sdk "$sdk" --show-sdk-version)"
 }
 mkdir -p "$output"
 xcode_dir="$(mktemp -d "$output/xcode-$mode.XXXXXXXX")"
-cp -R "$root/art" "$root/data" "$root/addons" "$root/sim" "$root/ui" "$root/main.tscn" "$root/project.godot" "$root/export_presets.cfg" "$stage/"
+cp -R "$root/art" "$root/data" "$root/addons" "$root/sim" "$root/ui" "$root/project.godot" "$root/export_presets.cfg" "$stage/"
+grep -Fxq 'run/main_scene="res://ui/idle.tscn"' "$stage/project.godot"
+grep -Fq 'res://ui/idle_screen.gd' "$stage/ui/idle.tscn"
+grep -Fq 'com.sonsigorta.game.remove_ads' "$stage/data/iap_products.json"
 plugin="$stage/ios/plugins/SonStoreKit"
 if [[ "$sdk" == iphonesimulator && -n "${SON_SIGORTA_BUILT_SIM_STOREKIT:-}" ]]; then
     mkdir -p "$plugin"
     cp "$SON_SIGORTA_BUILT_SIM_STOREKIT/libSonStoreKit.a" "$SON_SIGORTA_BUILT_SIM_STOREKIT/SonStoreKit.gdip" "$plugin/"
 else
     store_mode=default
-    if [[ "$mode" == testflight || "$mode" == device-archive ]]; then
+    if [[ "$mode" == testflight || "$mode" == device-archive || "$mode" == archive ]]; then
         store_mode=testflight
     fi
     python3 "$root/release/ios/storekit/build.py" "$plugin" "$sdk" "$store_mode"
@@ -122,9 +125,17 @@ PY
 "$godot" --headless --path "$stage" --export-release 'iOS RC2' "$xcode_dir/SonSigorta.ipa" 2>&1 | tee "$xcode_dir/export.log"
 project="$xcode_dir/SonSigorta.xcodeproj"
 test -d "$project"
+python3 "$root/release/ios/ads/prepare.py" "$xcode_dir" "$sdk" "$mode"
 bundle_id="com.sonsigorta.game"
 link_map="$xcode_dir/SonSigorta-LinkMap.txt"
 link_settings=(LD_GENERATE_MAP_FILE=YES "LD_MAP_FILE_PATH=$link_map")
+# The static SDK slices must match the Xcode destination. Preserve the Godot
+# linker flags, including its own native plugin and Swift compatibility flags.
+ads_flags='$(inherited) -ObjC -F"$(PROJECT_DIR)/AdSDK" "$(PROJECT_DIR)/AdSDK/AdsBridge.o" -framework GoogleMobileAds -framework UserMessagingPlatform -lsqlite3 -lz'
+for framework in AdSupport AudioToolbox AVFoundation CFNetwork CoreGraphics CoreMedia CoreTelephony CoreVideo Foundation JavaScriptCore MediaPlayer MessageUI MobileCoreServices Network QuartzCore SafariServices Security StoreKit SystemConfiguration UIKit WebKit; do
+    ads_flags="$ads_flags -framework $framework"
+done
+link_settings+=("OTHER_LDFLAGS=$ads_flags")
 
 if [[ "$sdk" == iphonesimulator ]]; then
     python3 "$root/release/ios/simulator_engine.py" "$xcode_dir" "${SON_SIGORTA_SIM_ENGINE_CACHE:-$stage/simulator-libs}"
@@ -165,15 +176,25 @@ plist_value() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist"; }
 [[ "$(plist_value UIDeviceFamily:0)" == 1 ]]
 test -z "$(plist_value UIDeviceFamily:1 2>/dev/null || true)"
 plutil -lint "$app/PrivacyInfo.xcprivacy"
+[[ "$(plist_value GADApplicationIdentifier)" == 'ca-app-pub-6107626869594815~5321381801' ]]
+if [[ "$mode" == archive ]]; then
+    [[ "$(plist_value SonAdChannel)" == production ]]
+else
+    [[ "$(plist_value SonAdChannel)" == google-test ]]
+fi
+test -s "$app/SonSigorta.pck"
+LC_ALL=C grep -aFq 'ui/idle.tscn' "$app/SonSigorta.pck"
+LC_ALL=C grep -aFq 'data/iap_products.json' "$app/SonSigorta.pck"
+printf 'Idle scene, catalogue and AdMob %s verified.\n' "$(plist_value SonAdChannel)"
 executable="$app/$(plist_value CFBundleExecutable)"
 lipo -archs "$executable"
 # Release executables may be stripped. Check live linker symbols, excluding the
 # separate dead-stripped section, and the executable's actual StoreKit dependency.
 LC_ALL=C awk '/^# Symbols:/{live=1; next} /^# Dead Stripped Symbols:/{live=0} live{print}' \
     "$link_map" > "$stage/linked-symbols.txt"
-for symbol in __Z18register_son_storev _son_store_command _son_store_drain; do
+for symbol in __Z18register_son_storev _son_store_command _son_store_drain _son_ads_start _son_ads_show _son_ads_events _son_ads_ack; do
     LC_ALL=C grep -aEq "[[:space:]]${symbol}$" "$stage/linked-symbols.txt" || {
-        printf 'Missing linked StoreKit bridge symbol: %s\n' "$symbol" >&2
+        printf 'Missing native bridge symbol: %s\n' "$symbol" >&2
         exit 1
     }
 done

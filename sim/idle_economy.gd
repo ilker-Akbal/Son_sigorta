@@ -5,16 +5,18 @@ extends RefCounted
 const Money = preload("res://sim/idle_money.gd")
 const Curves = preload("res://sim/idle_curves.gd")
 const MODES := ["one", "ten", "milestone", "max"]
-# The phase denominator remains compatible with V3. A third of a
-# millisecond is the exact common clock quantum for all four cadences.
+# Keep the V3 normalized phase. Twelfths of a millisecond represent the
+# V3.1 thirds exactly, even when the two independent speed bonuses stack.
 const PHASE_UNITS := 360000
-const SUBUNITS := PHASE_UNITS * 3
+const TICKS_PER_MS := 12
+const SUBUNITS := PHASE_UNITS * TICKS_PER_MS
 const CREDIT_UNITS := SUBUNITS * 1000
 
 static var _prefix: Dictionary = {}
 
 var data := Curves.content
 var state: Dictionary
+var native_active := false
 var ids: Array[String] = []
 var visual_levels: Array[int] = [1]
 var offline_limit := int(data.parameters.offline_limit_seconds)
@@ -129,7 +131,22 @@ func v3_income(id: String) -> String:
 
 
 func revenue(id: String, at_level: int) -> String:
-	return _production_rate(id, at_level, false)
+	return _effective_rate(id, at_level, not native_active)
+
+
+func _speed(id: String, temporary: bool) -> int:
+	var monument := 2 if state.monuments[_businesses[id].district] == 2 else 1
+	return monument * (int(data.ads.production_reward.multiplier) if temporary and state.ads.production_ms > 0 else 1)
+
+
+func _effective_rate(id: String, at_level: int, temporary: bool) -> String:
+	if at_level <= 0 or not _businesses.has(id):
+		return "0"
+	var factor := _speed(id, temporary)
+	if temporary and state.ads.income_ms > 0:
+		factor *= int(data.ads.income_reward.multiplier)
+	var base := _production_rate(id, at_level, false)
+	return Money.mul(base, factor) if factor > 1 else base
 
 
 func _production_rate(id: String, at_level: int, legacy: bool) -> String:
@@ -168,6 +185,24 @@ func rate() -> String:
 	return total
 
 
+func permanent_rate() -> String:
+	var total := "0"
+	for id in ids:
+		total = Money.add(total, _effective_rate(id, level(id), false))
+	return total
+
+
+func cash_quote() -> String:
+	var rule: Dictionary = data.ads.cash_reward
+	var share: String = Money.divmod_small(Money.mul(state.balance, int(rule.wallet_numerator)), int(rule.wallet_denominator))[0]
+	var ceiling := Money.mul(permanent_rate(), int(rule.cap_permanent_production_seconds))
+	return share if Money.cmp(share, ceiling) < 0 else ceiling
+
+
+func monument_cost(region: String) -> String:
+	return data.monument_costs.get(region, "0")
+
+
 func v3_cycle_ms(id: String, at_level := -1) -> int:
 	if not _businesses.has(id):
 		return 0
@@ -179,20 +214,26 @@ func v3_cycle_ms(id: String, at_level := -1) -> int:
 
 
 func cycle_ticks(id: String, at_level := -1) -> int:
+	return _duration(id, at_level, not native_active)
+
+
+func _duration(id: String, at_level: int, temporary: bool) -> int:
 	var interval := v3_cycle_ms(id, at_level)
 	if not interval:
 		return 0
 	var maximum := int(data.prestige.max_cadence)
 	var speed := maximum if Money.cmp(state.claimed, str(maximum - 1)) >= 0 else 1 + int(state.claimed)
 	@warning_ignore("integer_division")
-	var ticks := maxi(3 * int(data.production.minimum_ms), interval * 3 / speed)
+	var normal := maxi(TICKS_PER_MS * int(data.production.minimum_ms), interval * TICKS_PER_MS / speed)
+	@warning_ignore("integer_division")
+	var ticks := normal / _speed(id, temporary)
 	assert(SUBUNITS % ticks == 0)
 	return ticks
 
 
 # Fractional milliseconds are for display only. The ledger works in ticks.
 func cycle_ms(id: String, at_level := -1) -> float:
-	return cycle_ticks(id, at_level) / 3.0
+	return float(cycle_ticks(id, at_level)) / TICKS_PER_MS
 
 
 func cycle_progress(id: String) -> float:
@@ -201,12 +242,12 @@ func cycle_progress(id: String) -> float:
 
 func cycle_payment(id: String, at_level := -1) -> String:
 	var current := level(id) if at_level < 0 else at_level
-	var split := Money.divmod_small(Money.mul(revenue(id, current), cycle_ticks(id, current)), 3000)
+	var split := Money.divmod_small(Money.mul(revenue(id, current), cycle_ticks(id, current)), TICKS_PER_MS * 1000)
 	if not split[1]:
 		return split[0]
 	@warning_ignore("integer_division")
-	var digits := "%03d" % (split[1] / 3)
-	if split[1] % 3:
+	var digits := "%03d" % (split[1] / TICKS_PER_MS)
+	if split[1] % TICKS_PER_MS:
 		return split[0] + "." + digits + "…"
 	return split[0] + "." + digits.trim_suffix("0").trim_suffix("0")
 
@@ -291,7 +332,7 @@ func plan_multiplier(key: String) -> String:
 func _first_cost(key: String) -> String:
 	var catalogue: Dictionary = data.prestige
 	if key == "income":
-		return str(int(catalogue.global_first_price))
+		return _global_cost(0)
 	if key == "power":
 		return str(int(catalogue.power_perk_price))
 	if catalogue.district_bases.has(key):
@@ -302,10 +343,16 @@ func _first_cost(key: String) -> String:
 	return "0"
 
 
+func _global_cost(rank: int) -> String:
+	var prices: Array = data.prestige.global_prices
+	var index := mini(rank, prices.size() - 1)
+	return Money.twice(str(int(prices[index])), rank - index)
+
+
 func _plan_cost(snapshot: Dictionary, key: String) -> String:
-	var price := _first_cost(key)
 	if key == "income":
-		return Money.twice(price, snapshot.global_rank)
+		return _global_cost(snapshot.global_rank)
+	var price := _first_cost(key)
 	if snapshot.district_rank.has(key):
 		return Money.twice(price, snapshot.district_rank[key])
 	if (key == "power" and snapshot.power_rank) or snapshot.building_rank.get(key, 0):

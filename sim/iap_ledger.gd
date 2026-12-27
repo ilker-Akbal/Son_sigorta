@@ -1,6 +1,8 @@
 extends RefCounted
 ## Stored in the same atomic snapshot as the district wallets.
 
+const REMOVE_ADS := "com.sonsigorta.game.remove_ads"
+
 static var products: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/iap_products.json"))
 
 
@@ -27,7 +29,7 @@ static func valid(book: Variant, districts: Dictionary) -> bool:
 		var intent: Variant = book.intents[id]
 		if not id is String or id.length() != 36 or not intent is Dictionary or not products.has(intent.get("sku")):
 			return false
-		if not (intent.get("ward") == "" or districts.has(intent.get("ward"))):
+		if not (intent.get("ward") == "" or districts.has(intent.get("ward")) or (districts.is_empty() and intent.get("ward") is String)):
 			return false
 		if not intent.get("pending", false) is bool:
 			return false

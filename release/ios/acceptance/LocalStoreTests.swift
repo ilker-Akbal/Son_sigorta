@@ -54,22 +54,22 @@ final class LocalStoreTests: XCTestCase {
         let prices = try await next("catalog")
         let storeProducts = try XCTUnwrap(prices["prices"] as? [String: String])
         guard Set(storeProducts.keys) == Set(kinds.keys) else {
-            XCTFail("Expected five local StoreKit products, received \(storeProducts.keys.sorted())")
+            XCTFail("Expected six local StoreKit products, received \(storeProducts.keys.sorted())")
             return
         }
         let items = try await Product.products(for: Array(kinds.keys))
-        XCTAssertEqual(items.count, 5)
+        XCTAssertEqual(items.count, 6)
         for item in items {
             XCTAssertGreaterThan(item.price, 0)
             XCTAssertEqual(storeProducts[item.id], item.displayPrice)
             XCTAssertEqual(item.priceFormatStyle.currencyCode, "TRY")
             print("Local StoreKit price", item.id, item.displayPrice)
         }
-        print("StoreKitTest resolved all five canonical products")
+        print("StoreKitTest resolved all six canonical products")
 
-        let theme = "com.sonsigorta.game.theme_copper"
-        var themeID = ""
-        var themes = Set<String>()
+        let removeAds = "com.sonsigorta.game.remove_ads"
+        var adsID = ""
+        var permanent = Set<String>()
         for sku in kinds.keys.sorted() {
             let nonce = UUID().uuidString.lowercased()
             try command("buy", ["sku": sku, "intent": nonce])
@@ -84,16 +84,32 @@ final class LocalStoreTests: XCTestCase {
             let afterCommit = await unfinished(id)
             XCTAssertFalse(afterCommit)
             print("StoreKitTest verified purchase and deferred finish for \(sku)")
-            if sku == theme { themeID = id }
-            if kinds[sku] == "non_consumable" { themes.insert(id) }
+            if sku == removeAds { adsID = id }
+            if kinds[sku] == "non_consumable" { permanent.insert(id) }
         }
         try command("restore")
         let owned = try await next("ownership")
-        XCTAssertEqual(Set(try XCTUnwrap(owned["ids"] as? [String])), themes)
-        XCTAssertEqual(themes.count, 2)
-        let themePurchase = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == theme })
-        try session.refundTransaction(identifier: try XCTUnwrap(UInt(exactly: themePurchase.identifier)))
-        _ = try await next("verified") { $0["id"] as? String == themeID && $0["revoked"] as? Bool == true }
-        print("StoreKitTest restored only both permanent themes and verified the copper refund")
+        XCTAssertEqual(Set(try XCTUnwrap(owned["ids"] as? [String])), permanent)
+        XCTAssertEqual(permanent.count, 3)
+        XCTAssertTrue(permanent.contains(adsID))
+        let purchase = try XCTUnwrap(session.allTransactions().first { $0.productIdentifier == removeAds })
+        try session.refundTransaction(identifier: try XCTUnwrap(.init(exactly: purchase.identifier)))
+        _ = try await next("verified") { $0["id"] as? String == adsID && $0["revoked"] as? Bool == true }
+        print("StoreKitTest restored both themes and Remove Ads and verified its refund")
+
+        if #available(iOS 17, *) {
+            let cancelled = UUID().uuidString.lowercased()
+            try await session.setSimulatedError(.generic(.userCancelled), forAPI: .purchase)
+            try command("buy", ["sku": removeAds, "intent": cancelled])
+            _ = try await next("status") { $0["state"] as? String == "cancelled" && $0["intent"] as? String == cancelled }
+            try await session.setSimulatedError(nil, forAPI: .purchase)
+            print("StoreKitTest cancelled Remove Ads")
+        }
+        session.askToBuyEnabled = true
+        let pending = UUID().uuidString.lowercased()
+        try command("buy", ["sku": removeAds, "intent": pending])
+        _ = try await next("status") { $0["state"] as? String == "pending" && $0["intent"] as? String == pending }
+        XCTAssertFalse(backlog.contains { $0["event"] as? String == "verified" && $0["intent"] as? String == pending })
+        print("StoreKitTest pending Remove Ads, no verified purchase")
     }
 }

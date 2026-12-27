@@ -3,6 +3,8 @@ extends PanelContainer
 signal changed(key: String, value: Variant)
 signal dismissed
 signal import_confirmed
+signal more(page: String)
+var privacy_required := false
 
 const Style = preload("res://ui/idle_style.gd")
 const Paint = preload("res://ui/palette.gd")
@@ -57,6 +59,7 @@ func show_options(confirm := false) -> void:
 		_command("Confirm", words.text("idle_apply"), import_confirmed.emit, true)
 		_command("Cancel", words.text("cancel"), back)
 	else:
+		_command("Shop", words.text("idle_store"), more.emit.bind("store"), true)
 		var settings: Dictionary = session.state.settings
 		var language := "Türkçe" if words.language == "tr" else "English"
 		_row("language", "idle_language", language, "en" if words.language == "tr" else "tr")
@@ -70,6 +73,9 @@ func show_options(confirm := false) -> void:
 			var selected: String = session.state.shop.selected
 			var theme_id: String = Ledger.products[selected].theme if selected in Ledger.products else "default"
 			_row("theme", "idle_theme", words.text("idle_" + theme_id), themes[(themes.find(selected) + 1) % themes.size()])
+		if privacy_required:
+			_command("Choices", words.text("idle_choices"), more.emit.bind("choices"))
+		_command("Privacy", words.text("idle_privacy"), more.emit.bind("privacy"))
 		if session.has_legacy():
 			_command("Import", words.text("idle_import"), show_options.bind(true))
 		_note(words.text("idle_limit", {"n": int(session.offline_limit / 3600.0)}))

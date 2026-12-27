@@ -1,4 +1,9 @@
 {
+  "com.sonsigorta.game.remove_ads": {
+    "type": "non_consumable", "benefit": "remove_ads",
+    "tr": ["Reklamları Kaldır", "Banner/tam ekran kalkar. Ödüllü reklamlar kalır."],
+    "en": ["Remove Ads", "Removes banner and forced ads. Rewarded ads remain."]
+  },
   "com.sonsigorta.game.cash250": {
     "type": "consumable", "credits": 250,
     "tr": ["250 Kasa Parası", "Seçili mahallenin kasasına 250 para ekler."],

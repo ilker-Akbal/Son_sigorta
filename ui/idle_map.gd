@@ -4,6 +4,8 @@ extends Control
 signal selected(id: String)
 signal region_changed(id: String)
 
+const Monument = preload("res://ui/idle_monument.gd")
+var sites := {}
 const Street = preload("res://ui/idle_street.gd")
 const Building = preload("res://ui/idle_building.gd")
 const Style = preload("res://ui/idle_style.gd")
@@ -53,6 +55,9 @@ func _init() -> void:
 	Style.place(plaque, 93, centre.size.y - 32, 196, 32)
 	_station_tag = Style.label(plaque, "", 16, Style.PAPER, true, HORIZONTAL_ALIGNMENT_CENTER)
 	Style.place(_station_tag, 6, 0, 184, 32)
+	for region in Monument.SITES:
+		sites[region] = Monument.new(region)
+		world.add_child(sites[region])
 	resized.connect(_resize)
 
 
@@ -98,6 +103,8 @@ func present(game: Session, words: Words, names: Dictionary, theme: String, acti
 	_selection = active
 	_goal = goal
 	_still = game.state.settings.reduced_motion
+	for region in sites:
+		sites[region].show_stage(game.state.monuments[region], _still)
 	street.present(game.ids.map(game.stage), _still, theme, game.capacity())
 	if new_link:
 		street.connect_branch(game.ids.find(new_link))
@@ -219,6 +226,9 @@ func frame_selection(id: String, explicit: bool) -> void:
 
 func _hit(local: Vector2) -> String:
 	var point := (local - world.position) / zoom
+	for region in sites:
+		if sites[region].visible and sites[region].get_rect().has_point(point):
+			return "monument_" + region
 	if Street.PLANT.has_point(point):
 		return "centre"
 	for id in plots:

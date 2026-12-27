@@ -52,9 +52,9 @@ func _initialize() -> void:
 		for id in game.ids:
 			for level in [1, 50, 100, 200]:
 				var ticks := game.cycle_ticks(id, level)
-				_check(ticks >= 3000 and Idle.SUBUNITS % ticks == 0, "Exact cadence " + id)
+				_check(ticks >= 1000 * Idle.TICKS_PER_MS and Idle.SUBUNITS % ticks == 0, "Exact cadence " + id)
 				var original := game.v3_cycle_ms(id, level)
-				_check(ticks == 3000 if original <= 1000 * mini(4, h + 1) else ticks * mini(4, h + 1) == 3 * original, "No truncation " + id)
+				_check(ticks == 1000 * Idle.TICKS_PER_MS if original <= 1000 * mini(4, h + 1) else ticks * mini(4, h + 1) == Idle.TICKS_PER_MS * original, "No truncation " + id)
 	# Stress reset, spending and persistence past signed 64-bit limits.
 	var large := "10000000000000000000000000000000123456789"
 	game.state.claimed = "0"
@@ -67,12 +67,12 @@ func _initialize() -> void:
 	var base := game.prestige_multiplier()
 	_check(base == Money.add(Money.mul(large, 3), "1"), "Huge M")
 	# A funded late-game fixture with cumulative spend over the first 70 ranks.
-	var cost := "23726349801557814964912128"
+	var cost := "737869762948382064640000"
 	game.state.global_rank = 70
-	game.state.unspent = Money.sub(large, Money.sub(cost, "20097"))
+	game.state.unspent = Money.sub(large, "737869762948382064635802")
 	_check(game.plan_cost("income") == cost and game.buy_plan("income", 0), "71st rank purchase")
 	game = Idle.new(temp.get_current_dir(), "tr", 0)
 	_check(not game.damaged and game.pending() == "0" and game.state.claimed == large and game.prestige_multiplier() == base, "Exact reload")
 	_check(game.plan_cost("income") == Money.mul(cost, 2) and game.rate() == Money.twice(base, 72), "71st rank effects")
-	print("V3.1 exact point boundaries, V3 migration curve, recurring bonuses, fractional clocks, huge spend/reload. Failures: ", failures)
+	print("V3.2 exact point boundaries, V3 migration curve, recurring bonuses, fractional clocks, huge spend/reload. Failures: ", failures)
 	quit(1 if failures else 0)

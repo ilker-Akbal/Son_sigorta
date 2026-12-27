@@ -7,8 +7,8 @@ const Ledger = preload("res://sim/iap_ledger.gd")
 const Legacy = preload("res://sim/idle_legacy.gd")
 signal cycle_paid(id: String)
 
-const VERSION := 31
-const DIRECTORY := "idle-v3-1"
+const VERSION := 32
+const DIRECTORY := "idle-v3-2"
 const CHECKPOINT_MS := 30000
 const CLOCK_JUMP := 24 * 3600000
 const SETTINGS := {"language": "tr", "large_text": false, "reduced_motion": false, "effects": true, "ambience": true}
@@ -29,6 +29,7 @@ var _legacy: Dictionary
 var _last_tick: int
 var _unsaved_ms := 0
 var _pending_resume := -1
+var _pending_native := false
 var _retry_after := 0
 var _migration_from := 0
 var _migration_rate := "0"
@@ -42,6 +43,8 @@ func _init(directory := SaveStore.player_directory(), language := "tr", now := i
 	if state.is_empty():
 		state = _new_state(language, now)
 		if not damaged:
+			_load_v31(directory)
+		if _migration_from == 0 and not damaged:
 			_load_previous(directory, 3)
 		if _migration_from == 0 and not damaged:
 			_load_previous(directory, 2)
@@ -50,9 +53,11 @@ func _init(directory := SaveStore.player_directory(), language := "tr", now := i
 	if damaged:
 		save_error = ERR_FILE_CORRUPT
 		return
-	if not state.legacy_imported and (FileAccess.file_exists(directory.path_join("slot-a.save"))
+	if (not state.legacy_imported or _migration_from) and (FileAccess.file_exists(directory.path_join("slot-a.save"))
 			or FileAccess.file_exists(directory.path_join("slot-b.save"))):
 		_legacy = Legacy.read_v4(directory)
+	if _migration_from:
+		_latch_progress(state)
 	resume(now)
 
 
@@ -77,11 +82,47 @@ func _new_state(language: String, now: int) -> Dictionary:
 		"prior_anchor": "", "old_plans": {}, "v3_plans": {}, "carry": 0, "earned_carry": 0,
 		"balance": "0", "fraction": 0, "earned": "0", "earned_fraction": 0,
 		"claimed": "0", "unspent": "0", "centre": int(data.centre.start_level),
-		"global_rank": 0, "power_rank": 0, "building_rank": ranks,
+		"global_rank": 0, "power_rank": 0, "building_rank": ranks, "v31_global_rank": 0,
+		"monuments": district_ranks.duplicate(), "paid": "0",
+		"ads": {
+			"profile_id": _new_id(), "active_ms": 0, "income_ms": 0, "production_ms": 0,
+			"pending": {}, "claimed": {}, "offline": {}, "bubble": {}, "tutorial": false,
+			"next_ms": 0, "last_reward_ms": -600000, "last_cash_ms": -600000,
+			"last_interstitial_ms": -600000, "rotation": 0
+		},
 		"prestige_unlocked": false, "goal": "income",
 		"accounted_until": maxi(0, now), "settled_ranges": [], "settings": settings,
 		"legacy_imported": false, "shop": Ledger.empty()
 	}
+
+
+func _new_id() -> String:
+	return Crypto.new().generate_random_bytes(16).hex_encode()
+
+
+func _load_v31(directory: String) -> void:
+	var source := SaveStore.new(directory.path_join("idle-v3-1"), _valid_grid.bind(31), _reject_legacy)
+	var old := source.load_latest()
+	damaged = source.damaged
+	if old.is_empty():
+		return
+	# Carry the exact V3.1 anchors, including nested V2/V3 history. The
+	# price boundary is bookkeeping only: never recompute H or refund ranks.
+	for key in state:
+		if key not in ["idle_version", "v31_global_rank", "monuments", "ads", "paid"]:
+			state[key] = old[key]
+	state.v31_global_rank = state.global_rank
+	_rescale_cycles(4)
+	_migration_from = 31
+
+
+func _rescale_cycles(factor: int) -> void:
+	# Only monetary subunits change. Never scale the normalized phase.
+	state.carry *= factor
+	state.earned_carry *= factor
+	for id in ids:
+		var cycle: Dictionary = state.cycles[id]
+		cycle.bank = Money.mul(cycle.bank, factor)
 
 
 func _v2_points(earned: String) -> int:
@@ -117,7 +158,7 @@ func _load_previous(directory: String, version: int) -> void:
 	if old.is_empty():
 		return
 	# Copy only fields validated for the outgoing version. All previous
-	# slots remain untouched, including when the first V3.1 write fails.
+	# slots remain untouched, including when the first V3.2 write fails.
 	for key in ["balance", "fraction", "earned", "earned_fraction",
 				"centre", "districts", "global_rank", "power_rank", "building_rank",
 				"prestige_unlocked", "goal", "accounted_until", "settled_ranges",
@@ -125,18 +166,16 @@ func _load_previous(directory: String, version: int) -> void:
 		state[key] = old[key]
 	state.claimed = str(old.claimed)
 	state.unspent = str(old.unspent)
+	state.v31_global_rank = old.global_rank
 	_migration_from = version
 	if version == 3:
 		state.prior_anchor = old.anchor_earned
 		state.old_plans = old.old_plans
 		state.district_rank = old.district_rank
-		# Thirds of a millisecond for S=3 require three times as many
-		# subdivisions. The phase and monetary value are unchanged.
-		state.carry = old.carry * 3
-		state.earned_carry = old.earned_carry * 3
-		for id in ids:
-			var cycle: Dictionary = old.cycles[id]
-			state.cycles[id] = {"phase": cycle.phase, "bank": Money.mul(cycle.bank, 3)}
+		state.carry = old.carry
+		state.earned_carry = old.earned_carry
+		state.cycles = old.cycles
+		_rescale_cycles(TICKS_PER_MS)
 	else:
 		for id in ids:
 			_migration_rate = Money.add(_migration_rate, v3_income(id))
@@ -192,8 +231,9 @@ func buy(id: String, now: int, mode := "one") -> bool:
 	if not can_buy(id, mode):
 		return false
 	var candidate := state.duplicate(true)
-	candidate.balance = Money.sub(state.balance, price(id, mode))
+	_spend(candidate, price(id, mode))
 	_levels(candidate, id)[id] = target_level(id, mode)
+	_latch_progress(candidate)
 	if id == ids[int(data.prestige.unlock_connected_buildings) - 1]:
 		candidate.prestige_unlocked = true
 	return _commit(candidate)
@@ -204,8 +244,39 @@ func upgrade_centre(now: int) -> bool:
 	if centre_full() or Money.cmp(state.balance, centre_price()) < 0:
 		return false
 	var candidate := state.duplicate(true)
-	candidate.balance = Money.sub(state.balance, centre_price())
+	_spend(candidate, centre_price())
 	candidate.centre += 1
+	return _commit(candidate)
+
+
+func _spend(candidate: Dictionary, cost: String) -> void:
+	# Spend earned money first. Paid credit is a subset of displayed cash.
+	candidate.balance = Money.sub(candidate.balance, cost)
+	if Money.cmp(candidate.balance, candidate.paid) < 0:
+		candidate.paid = candidate.balance
+
+
+func _latch_progress(candidate: Dictionary) -> void:
+	for region in candidate.monuments:
+		var complete := true
+		for current in candidate.districts[region].levels.values():
+			if current > 1:
+				candidate.ads.tutorial = true
+			if current < int(data.parameters.physical_final_level):
+				complete = false
+		if complete and not candidate.monuments[region]:
+			candidate.monuments[region] = 1
+	if candidate.claimed != "0":
+		candidate.ads.tutorial = true
+
+
+func build_monument(region: String, now: int) -> bool:
+	tick(now)
+	if state.monuments.get(region) != 1 or Money.cmp(state.balance, monument_cost(region)) < 0:
+		return false
+	var candidate := state.duplicate(true)
+	_spend(candidate, monument_cost(region))
+	candidate.monuments[region] = 2
 	return _commit(candidate)
 
 
@@ -218,7 +289,7 @@ func reset(now: int) -> bool:
 	candidate.claimed = Money.add(candidate.claimed, award)
 	candidate.unspent = Money.add(candidate.unspent, award)
 	candidate.centre = int(data.centre.start_level)
-	candidate.balance = "0"
+	candidate.balance = candidate.paid
 	candidate.fraction = 0
 	candidate.carry = 0
 	for id in ids:
@@ -260,7 +331,7 @@ func set_option(key: String, value: Variant, now: int) -> bool:
 	tick(now)
 	var candidate := state.duplicate(true)
 	if key == "theme":
-		if not value is String or (value != "" and not Ledger.owns(state.shop, value)):
+		if not value is String or (value != "" and (not Ledger.products.get(value, {}).has("theme") or not Ledger.owns(state.shop, value))):
 			return false
 		candidate.shop.selected = value
 	elif key == "language" and value in ["tr", "en"]:
@@ -273,7 +344,7 @@ func set_option(key: String, value: Variant, now: int) -> bool:
 
 
 func has_legacy() -> bool:
-	return not _legacy.is_empty()
+	return not state.legacy_imported and not _legacy.is_empty()
 
 
 func import_legacy(now: int) -> bool:
@@ -283,7 +354,7 @@ func import_legacy(now: int) -> bool:
 	var candidate := state.duplicate(true)
 	for key in SETTINGS:
 		candidate.settings[key] = _legacy.settings.get(key, SETTINGS[key])
-	candidate.shop = _legacy.shop
+	Legacy.merge_shop(candidate, _legacy.shop)
 	candidate.legacy_imported = true
 	if not _commit(candidate):
 		return false
@@ -328,12 +399,11 @@ func _produce(snapshot: Dictionary, milliseconds: int, live := false, previous :
 	for id in ids:
 		if level(id) == 0:
 			continue
-		var duration := v3_cycle_ms(id) * 3 if previous else cycle_ticks(id)
+		var duration := v3_cycle_ms(id) * TICKS_PER_MS if previous else _duration(id, -1, live)
 		var cycle: Dictionary = snapshot.cycles[id]
-		var average := v3_income(id) if previous else income(id)
-		# Durations are in thirds of a millisecond. A whole duration in
-		# milliseconds is exactly three cycles, so taking this modulus
-		# removes only complete cycles, even for a 4/3-second period.
+		var average := v3_income(id) if previous else _effective_rate(id, level(id), live)
+		# A whole duration in milliseconds spans twelve exact cycles, so
+		# taking this modulus discards only whole cycles.
 		assert(SUBUNITS % duration == 0)
 		@warning_ignore("integer_division")
 		var delta := (milliseconds % duration) * (SUBUNITS / duration)
@@ -344,7 +414,7 @@ func _produce(snapshot: Dictionary, milliseconds: int, live := false, previous :
 		# with a single operation, even if the player was away for hours.
 		var accrued := Money.mul(Money.mul(average, milliseconds), SUBUNITS)
 		var bank := Money.add(cycle.bank, accrued)
-		if milliseconds * 3 < duration and phase < PHASE_UNITS:
+		if milliseconds * TICKS_PER_MS < duration and phase < PHASE_UNITS:
 			cycle.bank = bank
 			continue
 		var tail := Money.mul(average, cycle.phase * duration)
@@ -356,6 +426,41 @@ func _produce(snapshot: Dictionary, milliseconds: int, live := false, previous :
 	for id in notify:
 		cycle_paid.emit(id)
 	return gain
+
+
+func _active_step(elapsed: int) -> bool:
+	# Apply each interval at the rates that were in force during it. Even
+	# an hours-long frame needs at most two splits, one for each expiry.
+	var changed := false
+	var ads: Dictionary = state.ads
+	ads.active_ms += elapsed
+	while elapsed > 0:
+		var span := elapsed
+		if ads.income_ms > 0:
+			span = mini(span, ads.income_ms)
+		if ads.production_ms > 0:
+			span = mini(span, ads.production_ms)
+		if level(ids[0]) > 0 and _produce(state, span, true) != "0":
+			changed = true
+		ads.income_ms = maxi(0, ads.income_ms - span)
+		ads.production_ms = maxi(0, ads.production_ms - span)
+		elapsed -= span
+	return changed
+
+
+func native_open(now: int) -> bool:
+	if native_active or not flush(now):
+		return false
+	native_active = true
+	return true
+
+
+func native_close(now: int) -> bool:
+	if not native_active:
+		return false
+	var saved := flush(now)
+	native_active = false
+	return saved
 
 
 func tick(now: int) -> bool:
@@ -372,14 +477,12 @@ func tick(now: int) -> bool:
 	var elapsed := now - _last_tick
 	_last_tick = now
 	_advance_clock(state, now)
-	if level(ids[0]) == 0:
-		return false
-	var gain := _produce(state, elapsed, true)
+	var changed := _produce(state, elapsed) != "0" if native_active else _active_step(elapsed)
 	_unsaved_ms += elapsed
 	# Failed background writes should not cause disk I/O every frame.
 	if _unsaved_ms >= CHECKPOINT_MS and now >= _retry_after and not _commit(state):
 		_retry_after = now + 1000
-	return gain != "0"
+	return changed
 
 
 func flush(now: int) -> bool:
@@ -397,6 +500,7 @@ func resume(now: int) -> bool:
 	if damaged:
 		return false
 	_last_tick = maxi(now, 0)
+	var overlay := _pending_native if _pending_resume >= 0 else native_active
 	_pending_resume = -1
 	var migrating := _migration_from != 0
 	if level(ids[0]) == 0 and not migrating:
@@ -412,15 +516,27 @@ func resume(now: int) -> bool:
 		gain = _credit(candidate, Money.mul(_migration_rate, elapsed * SUBUNITS), _migration_from == 2)
 	else:
 		gain = _produce(candidate, elapsed, false, _migration_from == 3)
-	if migrating:
+	if _migration_from in [1, 2, 3]:
 		_anchor(candidate)
+	# Earlier opt-ins copied themes only. Recover receipts and previously
+	# undelivered credits once, keeping the original V4 slots read-only.
+	if migrating and candidate.legacy_imported and not _legacy.is_empty():
+		Legacy.merge_shop(candidate, _legacy.shop, false)
+	if not overlay and gain != "0":
+		# Tie the optional second payment to this already-settled interval.
+		candidate.ads.offline = {"id": _new_id(), "amount": gain, "claimed": false, "dismissed": false}
 	# Never show or spend an award until its interval is durable too.
 	if not _commit(candidate):
 		_pending_resume = _last_tick
+		_pending_native = overlay
 		_retry_after = _last_tick + 1000
 		return false
 	_migration_from = 0
 	_migration_rate = "0"
+	if state.legacy_imported:
+		_legacy = {}
+	if overlay:
+		return false
 	@warning_ignore("integer_division")
 	offline_seconds = elapsed / 1000
 	offline_gain = gain
@@ -472,6 +588,11 @@ func _commit(candidate: Dictionary) -> bool:
 	return true
 
 
+func commit(candidate: Dictionary) -> bool:
+	# Ads and store adapters use the same guarded writer as game purchases.
+	return _commit(candidate)
+
+
 func _reject_legacy(_snapshot: Dictionary, _version: int) -> Dictionary:
 	return {}
 
@@ -489,7 +610,7 @@ func _valid_cycles(snapshot: Dictionary, version: int) -> bool:
 			return false
 		if (cycle.phase == 0) != (cycle.bank == "0") or (cycle.phase > 0 and not _levels(snapshot, id)[id]):
 			return false
-	var units := PHASE_UNITS if version == 3 else SUBUNITS
+	var units := PHASE_UNITS if version == 3 else (PHASE_UNITS * 3 if version == 31 else SUBUNITS)
 	return _bounded(snapshot.get("carry"), units - 1) and _bounded(snapshot.get("earned_carry"), units - 1)
 
 
@@ -545,6 +666,17 @@ func _v2_total(key: String, rank: int) -> String:
 	return str(int(rules.power_perk_price if key == "power" else rules.per_building_income_perk_price))
 
 
+func _global_total(rank: int) -> String:
+	# Sum the short introductory table and its open-ended geometric tail.
+	var prices: Array = data.prestige.global_prices
+	var prefix := 0
+	for index in mini(rank, prices.size() - 1):
+		prefix += int(prices[index])
+	if rank < prices.size():
+		return str(prefix)
+	return Money.add(str(prefix), Money.sub(_global_cost(rank), str(int(prices.back()))))
+
+
 func _valid_spending(snapshot: Dictionary, version: int) -> bool:
 	var ranks: Dictionary = snapshot.building_rank.duplicate()
 	ranks.income = snapshot.global_rank
@@ -557,7 +689,7 @@ func _valid_spending(snapshot: Dictionary, version: int) -> bool:
 				return false
 			ranks[region] = snapshot.district_rank[region]
 	var old: Dictionary = ranks if version == 2 else snapshot.old_plans
-	var carried: Dictionary = snapshot.v3_plans if version == VERSION else ranks
+	var carried: Dictionary = snapshot.v3_plans if version >= 31 else ranks
 	var claimed := str(snapshot.claimed)
 	var past := "0"
 	var current := "0"
@@ -568,6 +700,11 @@ func _valid_spending(snapshot: Dictionary, version: int) -> bool:
 		var previous: Variant = carried.get(key, 0)
 		if not _bounded(previous, rank):
 			return false
+		var boundary: int = rank
+		if version == VERSION and key == "income":
+			if not _bounded(snapshot.get("v31_global_rank"), rank) or snapshot.v31_global_rank < previous:
+				return false
+			boundary = snapshot.v31_global_rank
 		var original: Variant = old.get(key, 0)
 		if not _bounded(original, previous):
 			return false
@@ -584,17 +721,75 @@ func _valid_spending(snapshot: Dictionary, version: int) -> bool:
 			# expanding powers of two, with a bound derived from real H.
 			if rank > 4 * claimed.length():
 				return false
-			var base := _first_cost(key)
-			current = Money.add(current, Money.sub(Money.twice(base, rank), Money.twice(base, previous)))
-	if version == VERSION and Money.cmp(past, snapshot.anchor_points) > 0:
+			var base := str(int(data.prestige.v31_global_first_price)) if key == "income" else _first_cost(key)
+			if boundary > previous:
+				current = Money.add(current, Money.sub(Money.twice(base, boundary), Money.twice(base, previous)))
+			if rank > boundary:
+				current = Money.add(current, Money.sub(_global_total(rank), _global_total(boundary)))
+	if version >= 31 and Money.cmp(past, snapshot.anchor_points) > 0:
 		return false
 	return Money.add(past, current) == Money.sub(claimed, str(snapshot.unspent))
+
+
+func _valid_features(snapshot: Dictionary) -> bool:
+	if not Money.valid(snapshot.get("paid")) or Money.cmp(snapshot.paid, snapshot.balance) > 0:
+		return false
+	var monuments: Variant = snapshot.get("monuments")
+	if not monuments is Dictionary or monuments.size() != data.monument_costs.size():
+		return false
+	for region in data.monument_costs:
+		if not _bounded(monuments.get(region), 2):
+			return false
+	var ads: Variant = snapshot.get("ads")
+	if not ads is Dictionary or not ads.get("profile_id") is String or ads.profile_id.is_empty() or not ads.get("tutorial") is bool:
+		return false
+	for key in ["next_ms", "active_ms", "rotation"]:
+		if not ads.get(key) is int or ads[key] < 0:
+			return false
+	for key in ["last_reward_ms", "last_cash_ms", "last_interstitial_ms"]:
+		if not ads.get(key) is int or ads[key] > ads.active_ms:
+			return false
+	for key in ["production", "income"]:
+		if not _bounded(ads.get(key + "_ms"), int(data.ads[key + "_reward"].active_seconds) * 1000):
+			return false
+	for key in ["bubble", "pending", "claimed", "offline"]:
+		if not ads.get(key) is Dictionary:
+			return false
+	if not ads.bubble.is_empty() and (ads.bubble.get("placement") not in ["production", "income", "cash"] or not ads.bubble.get("until_ms") is int):
+		return false
+	for key in ads.pending:
+		if not _valid_pending(ads.pending[key], key, ads.profile_id) or ads.claimed.has(key):
+			return false
+	for key in ads.claimed:
+		if not key is String or key.is_empty() or ads.claimed[key] != true:
+			return false
+	var period: Dictionary = ads.offline
+	return period.is_empty() or (period.get("id") is String and not period.id.is_empty()
+		and Money.valid(period.get("amount")) and period.amount != "0"
+		and period.get("claimed") is bool and period.get("dismissed") is bool)
+
+
+func _valid_pending(record: Variant, key: Variant, profile: String) -> bool:
+	if not key is String or key.is_empty() or not record is Dictionary:
+		return false
+	if record.get("offer_id") != key or record.get("profile_id") != profile or not Money.valid(record.get("amount")):
+		return false
+	if not record.get("period") is String or not record.get("duration_ms") is int:
+		return false
+	match record.get("placement"):
+		"income", "production":
+			return record.amount == "0" and record.period == "" and record.duration_ms == int(data.ads[record.placement + "_reward"].active_seconds) * 1000
+		"cash", "offline":
+			return record.amount != "0" and record.duration_ms == 0 and (record.period != "") == (record.placement == "offline")
+	return false
 
 
 func _valid_grid(snapshot: Dictionary, version: int) -> bool:
 	if snapshot.get("idle_version") != version or not _valid_common(snapshot):
 		return false
 	if not Money.valid(snapshot.get("balance")) or not Money.valid(snapshot.get("earned")):
+		return false
+	if version == VERSION and not _valid_features(snapshot):
 		return false
 	if not _bounded(snapshot.get("fraction"), 999) or not _bounded(snapshot.get("earned_fraction"), 999):
 		return false
@@ -697,7 +892,11 @@ func _valid_common(snapshot: Dictionary) -> bool:
 	for key in SETTINGS:
 		if typeof(snapshot.settings.get(key)) != typeof(SETTINGS[key]):
 			return false
-	if not Ledger.valid(snapshot.get("shop"), {}) or not snapshot.shop.intents.is_empty():
+	if not Ledger.valid(snapshot.get("shop"), {}):
+		return false
+	if snapshot.idle_version == VERSION:
+		return true
+	if not snapshot.shop.intents.is_empty():
 		return false
 	for receipt in snapshot.shop.receipts.values():
 		if not Ledger.products[receipt.sku].has("theme"):

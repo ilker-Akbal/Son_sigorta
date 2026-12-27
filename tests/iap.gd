@@ -95,7 +95,7 @@ func _expect(ok: bool, detail: String) -> void:
 
 func _catalogue() -> void:
 	var suffixes := ["cash250", "cash750", "cash2000", "theme_copper", "theme_night"]
-	_expect(Ledger.products.size() == 5, "five canonical products")
+	_expect(Ledger.products.size() == 6, "six canonical products")
 	for suffix: String in suffixes:
 		var product: Dictionary = Ledger.products["com.sonsigorta.game." + suffix]
 		_expect(not product.has("price"), "runtime catalog cannot supply prices")
@@ -282,7 +282,7 @@ func _ownership() -> void:
 	mock.outcome("offline")
 	_expect(Ledger.owns(session.game.state.shop, COPPER), "offline keeps cached ownership")
 	mock.store_event.emit({"event": "ownership", "ids": []})
-	_expect(not Ledger.owns(session.game.state.shop, COPPER) and session.game.state.shop.selected == "", "authoritative empty restore resets the theme")
+	_expect(Ledger.owns(session.game.state.shop, COPPER) and session.game.state.shop.selected == COPPER, "empty restore preserves verified ownership")
 	mock.receipt("theme-1", COPPER, "", false, true)
 	mock.receipt("theme-1", COPPER, "", true)
 	mock.receipt("theme-1", COPPER, "", false, true)

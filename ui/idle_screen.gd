@@ -14,6 +14,19 @@ const Goal = preload("res://ui/idle_goal.gd")
 const Amount = preload("res://ui/idle_amount.gd")
 const Options = preload("res://ui/idle_settings.gd")
 
+const Ads = preload("res://sim/idle_ads.gd")
+const Shop = preload("res://sim/iap_shop.gd")
+const Offers = preload("res://ui/idle_offers.gd")
+var ads: Ads
+var shop := Shop.new()
+var offers := Offers.new()
+var bubble: Button
+var timers: Label
+var _banner_px := 0
+var _await_banner := -1
+var _bubble_kind := ""
+var _built_site := false
+var _store_theme := ""
 var session: Session
 var words := Words.new()
 var sound := Audio.new()
@@ -86,6 +99,11 @@ func _ready() -> void:
 	dock.amounts_requested.connect(_open_popup.bind("amounts"))
 	dock.dismissed.connect(_select.bind(""))
 	dock.purchase.connect(_buy)
+	bubble = Style.button(board, "Reward", "", _bubble_pressed, false, 14)
+	bubble.hide()
+	timers = Style.label(board, "", 14, Style.MINT, true)
+	timers.add_theme_color_override("font_outline_color", Style.INK)
+	timers.add_theme_constant_override("outline_size", 5)
 	add_child(shade)
 	shade.color = Color("#060e23b8")
 	shade.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -94,6 +112,7 @@ func _ready() -> void:
 	add_child(options)
 	options.session = session
 	options.words = words
+	options.more.connect(_more)
 	options.changed.connect(_change_option)
 	options.import_confirmed.connect(_import_legacy)
 	options.dismissed.connect(_close_options)
@@ -109,9 +128,26 @@ func _ready() -> void:
 	message = Style.label(notice, "", 17, Style.PAPER, true, HORIZONTAL_ALIGNMENT_CENTER)
 	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	notice.hide()
+	shop.idle = session
+	add_child(shop)
+	_store_theme = session.state.shop.selected
+	ads = Ads.new(session)
+	ads.banner_changed.connect(func(px: int) -> void: _await_banner = px)
+	ads.notice.connect(_toast)
+	ads.earned.connect(_earned)
+	ads.consent_changed.connect(_consent)
+	shop.changed.connect(_store_changed)
+	offers.words = words
+	offers.shop = shop
+	offers.ads = ads
+	offers.dismissed.connect(_close_options)
+	offers.confirm.connect(_confirm)
+	offers.selected.connect(_purchase)
+	add_child(offers)
 	dock.goal = Goal.recommend(session)
 	resized.connect(_layout)
 	_present()
+	ads.start()
 	_offline_notice()
 
 
@@ -180,6 +216,8 @@ func _layout() -> void:
 		if safe.has_area() and window.y > 0:
 			top = safe.position.y * size.y / window.y
 			bottom = (window.y - safe.end.y) * size.y / window.y
+	if _banner_px > 0:
+		bottom += minf(size.y * 0.24, _banner_px * size.y / maxi(1, DisplayServer.window_get_size().y))
 	var usable := size.y - top - bottom
 	var factor := minf(size.x / 480, usable / 824)
 	var height := minf(usable / factor, 1020)
@@ -194,15 +232,19 @@ func _layout() -> void:
 		var slot := header.get_node(["Wallet", "Income", "Centre"][i])
 		Style.place(slot, 10 + i * 155, 56 + padding / 2, 150, 56)
 	Style.place(neighborhood, 0, header_height, 480, height - header_height - dock_height - 52)
+	Style.place(bubble, 332, header_height + 8, 140, 62)
+	Style.place(timers, 12, header_height + 5, 316, 32)
 	Style.place(navigation, 0, height - dock_height - 52, 480, 52)
 	Style.place(dock, 0, height - dock_height, 480, dock_height)
 	dock.present(selection)
 	var extra := int(session.has_legacy()) + int(not session.state.shop.receipts.is_empty())
-	var dialog_height := minf(usable - 36, 470 + 66 * extra + (38 if tall else 0))
+	var dialog_height := minf(usable - 36, 610 + 66 * extra + (38 if tall else 0))
 	Style.place(options, (size.x - 444) / 2, top + (usable - dialog_height) / 2, 444, dialog_height)
 	var desired := 742 if prestige.page == "plans" else (480 if prestige.page == "amounts" else (420 if tall else 364))
 	var height_plans := minf(usable - 32, desired)
 	Style.place(prestige, (size.x - 452) / 2, top + (usable - height_plans) / 2, 452, height_plans)
+	var offer_height := minf(usable - 28, 740 if offers.page == "store" else (560 if offers.page == "privacy" else (453 if tall else 400)))
+	Style.place(offers, (size.x - 448) / 2, top + (usable - offer_height) / 2, 448, offer_height)
 	Style.place(notice, (size.x - 420) / 2, board.position.y + header_height * factor + 4, 420, 78)
 	Style.place(message, 10, 1, 400, 76)
 
@@ -252,6 +294,7 @@ func _refresh() -> void:
 	transfer.add_theme_color_override("font_color", Style.GOLD if ready else Style.PAPER)
 	plans.add_theme_color_override("font_color", Style.GOLD if session.state.unspent != "0" else Style.PAPER)
 	prestige.refresh()
+	offers.refresh()
 	var disabled := dock.action.disabled
 	dock.refresh()
 	if disabled != dock.action.disabled:
@@ -266,11 +309,14 @@ func _show_notice() -> void:
 
 
 func _audio() -> void:
-	sound.configure(session.state.settings, suspended or _lost_focus)
+	sound.configure(session.state.settings, suspended or _lost_focus or session.native_active)
 	sound.present(region if region in districts else "cinar", {"lines": {}}, false, shade.visible)
 
 
 func _select(id: String, explicit := false) -> void:
+	if id.begins_with("monument_"):
+		_more("monument", id.trim_prefix("monument_"))
+		return
 	var previous := selection
 	selection = id
 	if previous.is_empty() != id.is_empty():
@@ -282,12 +328,16 @@ func _select(id: String, explicit := false) -> void:
 
 func _buy(id: String, mode: String) -> void:
 	var connected := id != "centre" and session.level(id) == 0
+	var old_sites: Dictionary = session.state.monuments.duplicate()
 	var success := session.upgrade_centre(_now()) if id == "centre" else session.buy(id, _now(), mode)
 	if not success:
 		_refresh()
 		return
 	dock.goal = Goal.recommend(session)
 	_render_map(id if connected else "")
+	for key in old_sites:
+		if old_sites[key] == 0 and session.state.monuments[key]:
+			_toast("idle_unlocked_site", {"name": words.text("idle_district_" + key)})
 	sound.cue("capacity" if id == "centre" else ("switch_on" if connected else "payment"))
 
 
@@ -326,6 +376,8 @@ func _transact(kind: String, key: String) -> void:
 		_consumed_until = Time.get_ticks_msec() + 350
 		_close_options()
 	_render_map()
+	if kind == "reset":
+		ads.transition("reset", _now())
 	sound.cue("transfer" if kind == "reset" else "payment")
 
 
@@ -335,6 +387,7 @@ func _open_options() -> void:
 	notice.hide()
 	shade.show()
 	options.show()
+	_layout()
 	options.show_options()
 	board.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
 	_audio()
@@ -346,12 +399,23 @@ func _shade_input(event: InputEvent) -> void:
 
 
 func _close_options() -> void:
+	if offers.visible and offers.page == "offline" and not ads.dismiss_offline():
+		offers.refresh()
+		return
+	var transition := _built_site and offers.visible and offers.page == "monument"
+	_built_site = false
+	offers.hide()
+	if prestige.visible:
+		prestige.remember()
 	prestige.hide()
 	options.hide()
 	shade.hide()
 	board.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED
 	_focus_order()
-	_return_focus.grab_focus()
+	if is_instance_valid(_return_focus) and _return_focus.is_visible_in_tree():
+		_return_focus.grab_focus()
+	if transition:
+		ads.transition("monument", _now())
 	_show_notice()
 	_audio()
 
@@ -374,11 +438,114 @@ func _import_legacy() -> void:
 		_refresh()
 
 
+func _toast(key: String, fields := {}) -> void:
+	message.text = words.text(key, fields)
+	_notice_ms = 2900
+	_show_notice()
+
+
+func _earned(kind: String) -> void:
+	_toast("idle_offer_" + kind if kind in ["income", "production"] else "idle_bonus_paid")
+	_render_map()
+
+
 func _offline_notice() -> void:
-	if session.offline_gain != "0":
-		message.text = words.text("idle_offline", {"n": Amount.short(session.offline_gain, words)})
-		_notice_ms = 3200.0
-		_show_notice()
+	var period: Dictionary = session.state.ads.offline
+	if not period.is_empty() and not period.dismissed and not session.native_active:
+		_more("offline")
+
+
+func _consent() -> void:
+	options.privacy_required = ads.privacy_required
+	if options.visible and not options.confirming:
+		options.show_options()
+
+
+func _more(page: String, key := "") -> void:
+	if page == "choices":
+		ads.privacy()
+		return
+	if session.native_active:
+		return
+	neighborhood.cancel_gesture()
+	if prestige.visible:
+		prestige.remember()
+	_return_focus = gear if options.visible else null
+	options.hide()
+	prestige.hide()
+	shade.show()
+	notice.hide()
+	board.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	if page == "store":
+		shop.open()
+	offers.present(page, key)
+	_layout()
+	_audio()
+	await get_tree().process_frame
+	if is_inside_tree() and offers.visible:
+		_layout()
+
+
+func _store_changed() -> void:
+	ads.set_store(shop.busy(), _now())
+	if _store_theme != session.state.shop.selected:
+		_store_theme = session.state.shop.selected
+		_render_map()
+	offers.refresh()
+	_audio()
+
+
+func _purchase(sku: String) -> void:
+	if session.native_active:
+		return
+	if Ledger.products[sku].has("theme") and Ledger.owns(session.state.shop, sku):
+		if session.set_option("theme", "" if session.state.shop.selected == sku else sku, _now()):
+			_store_changed()
+	else:
+		shop.buy(sku)
+
+
+func _bubble_pressed() -> void:
+	if _bubble_kind and not shade.visible:
+		_more("reward", _bubble_kind)
+
+
+func _update_bubble() -> void:
+	var a: Dictionary = session.state.ads
+	var labels := []
+	for kind in ["income", "production"]:
+		var secs := ceili(a[kind + "_ms"] / 1000.0)
+		if secs:
+			labels.append(words.text("idle_time_" + kind) + " %d:%02d" % [floori(secs/60.0), secs%60])
+	Style.fit(timers, "   ".join(labels))
+	timers.visible = not notice.visible and not labels.is_empty()
+	var safe := not shade.visible and not notice.visible and neighborhood._pointers.is_empty()
+	_bubble_kind = ads.bubble(safe)
+	bubble.visible = safe and _bubble_kind != ""
+	if bubble.visible:
+		var n := Amount.short(session.cash_quote(), words) if _bubble_kind == "cash" else ""
+		Style.fit_button(bubble, words.text("idle_balloon") + "\n" + words.text("idle_offer_" + _bubble_kind, {"n": n}))
+
+
+func _confirm() -> void:
+	if not offers.visible or session.native_active:
+		return
+	match offers.page:
+		"store":
+			shop.restore()
+		"privacy":
+			OS.shell_open("https://github.com/ilker-Akbal/Son_sigorta/issues/new")
+		"monument":
+			if session.build_monument(offers.kind, _now()):
+				_built_site = true
+				_render_map()
+				sound.cue("switch_on")
+				_toast("idle_speed")
+		"reward", "offline":
+			var shown := ads.accept(offers.offer, _now())
+			_close_options()
+			if not shown:
+				_toast("idle_no_ad")
 
 
 # Use wall time only when entering the app. Frame rate and changes to the
@@ -403,6 +570,12 @@ func _process(delta: float) -> void:
 			_show_notice()
 	if now - _last_update >= 65:
 		_last_update = now
+		ads.poll(now)
+		if _await_banner >= 0 and neighborhood._pointers.is_empty() and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+			_banner_px = _await_banner
+			_await_banner = -1
+			_layout()
+		_update_bubble()
 		if session.tick(now) or now - _last_refresh >= 500:
 			_last_refresh = now
 			_refresh()
@@ -424,7 +597,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _back() -> void:
-	if prestige.visible:
+	if prestige.visible or offers.visible:
 		_close_options()
 	elif options.visible:
 		options.back()
@@ -448,6 +621,8 @@ func _background(inactive: bool) -> void:
 	else:
 		_reset_clock()
 		session.resume(_epoch)
+		if not session.native_active:
+			shop.provider.resume()
 		board.process_mode = Node.PROCESS_MODE_INHERIT
 		_refresh()
 		_offline_notice()

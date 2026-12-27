@@ -20,7 +20,7 @@ var _reconnect: Timer
 func start(kinds: Dictionary) -> void:
 	market = "android"
 	_kinds = kinds
-	supported = CHECKOUT_APPROVED and VERIFY_URL.begins_with("https://") and Engine.has_singleton("GodotGooglePlayBilling")
+	supported = Engine.has_singleton("GodotGooglePlayBilling")
 	if not supported:
 		return
 	_client = Client.new()
@@ -144,14 +144,14 @@ func _purchases(response: Dictionary, query: bool) -> void:
 		active.append(token)
 		if _kinds[sku] == "non_consumable":
 			_acknowledged[token] = item.is_acknowledged
-		if VERIFY_URL.begins_with("https://"):
+		if checkout:
 			_verify(token, sku)
 		else:
-				store_event.emit({"event": "status", "state": "unavailable"})
-	if query and VERIFY_URL.begins_with("https://"):
+			store_event.emit({"event": "status", "state": "unavailable"})
+	if query and checkout and _checking.is_empty():
 		store_event.emit({"event": "ownership", "ids": active})
-	elif query and not checkout:
-		store_event.emit({"event": "status", "state": "unavailable"})
+	elif query and not checkout and not _offers.is_empty():
+		store_event.emit({"event": "catalog", "prices": {}})
 	if not query:
 		_launch = ""
 

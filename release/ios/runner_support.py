@@ -48,36 +48,23 @@ def boot_simulator(udid):
 
 def save_directory(container):
     container = container.resolve(strict=True)
-    slots = [path.resolve() for path in container.rglob("slot-?.save")]
+    slots = [path.resolve() for path in container.rglob("idle-v3-2/slot-?.save")]
     parents = {path.parent for path in slots if path.name in {"slot-a.save", "slot-b.save"}}
     if len(parents) != 1 or not next(iter(parents)).is_relative_to(container):
-        raise SystemExit("Expected one V4 save directory inside the isolated simulator data container.")
+        raise SystemExit("Expected one V3.2 save directory inside the isolated simulator data container.")
     return parents.pop()
 
 
 def write_fixture(container, fixture):
     destination = save_directory(container)
-    source = fixture / "slot-a.save"
-    envelope = json.loads(source.read_text(encoding="utf-8"))
-    if envelope["version"] != 4 or envelope["sequence"] != 1:
-        raise SystemExit("Expected a generated V4 fixture.")
-    shutil.copyfile(source, destination / "slot-a.save")
-    (destination / "slot-b.save").unlink(missing_ok=True)
-    print("Loaded generated fixture into the simulator only:", fixture.name)
-
-
-def confirm_resume(saved_file, paid_file):
-    saved, paid = (next(json.loads(line) for line in path.read_text().splitlines() if line.startswith("{"))
-                   for path in (saved_file, paid_file))
-    remaining = 6 - saved["bread_progress"]
-    ticks = paid["sequence"] - saved["sequence"]
-    if not (saved["phase"] == "active" and paid["phase"] == "paid" and 1 <= remaining <= 5
-            and paid["settled_bread"] == 6 and paid["last_payment"] == paid["funds"] == 100
-            and ticks == remaining and paid["settled_elapsed"] == saved["elapsed"] + remaining):
-        raise ValueError(f"Save and finished order do not match: {saved}, {paid}")
-    print(f'Resumed {saved["bread_progress"]}/6 after {saved["elapsed"]} seconds. '
-          f'Elapsed time reached {paid["settled_elapsed"]} seconds, with {ticks} of {remaining} remaining ticks '
-          'committed and exactly 100 paid.')
+    sources = [fixture / "idle-v3-2" / ("slot-" + letter + ".save") for letter in "ab"]
+    for source in sources:
+        envelope = json.loads(source.read_text(encoding="utf-8"))
+        if envelope["version"] != 4 or envelope["sequence"] not in (1, 2):
+            raise SystemExit("Expected a generated V3.2 fixture in a two-slot envelope.")
+    for source in sources:
+        shutil.copyfile(source, destination / source.name)
+    print("Loaded generated V3.2 fixture into the simulator only:", fixture.name)
 
 
 def png_info(file):
@@ -121,9 +108,6 @@ def main():
     fixtures = commands.add_parser("fixture")
     fixtures.add_argument("container", type=Path)
     fixtures.add_argument("fixture", type=Path)
-    resume = commands.add_parser("confirm-resume")
-    resume.add_argument("saved", type=Path)
-    resume.add_argument("paid", type=Path)
     capture = commands.add_parser("capture")
     capture.add_argument("raw", type=Path)
     capture.add_argument("destination", type=Path)
@@ -141,8 +125,6 @@ def main():
             print(save_directory(args.container))
         case "fixture":
             write_fixture(args.container, args.fixture)
-        case "confirm-resume":
-            confirm_resume(args.saved, args.paid)
         case "capture":
             export_captures(args.raw, args.destination, args.encoder, args.width, args.height, args.names)
 

@@ -295,12 +295,9 @@ func _run() -> void:
 	dock = screen.dock
 	map = screen.neighborhood
 	_expect(game.state.cycles.bakery == bank and game.state.balance == Money.add(cash, game.offline_gain) and game.offline_gain == Money.mul(rate, 5), "Offline partial cycle paid once")
-	_expect(screen.notice.visible and not map.street.is_connecting(0) and map.plots.bakery.art._lit, "Restored powered plot")
-	await _tap(screen.plans)
-	_expect(not screen.notice.visible and screen.prestige.visible, "Deferred toast while in shop")
-	await _tap(screen.prestige.tabs.cinar)
-	await _tap(screen.prestige.close)
-	_expect(screen.notice.visible, "Notice after shop")
+	_expect(screen.offers.visible and screen.offers.page == "offline" and map.plots.bakery.art._lit, "Restored powered plot")
+	await _tap(screen.offers.back)
+	_expect(not screen.shade.visible, "Offline dismiss")
 	cash = game.state.balance
 	screen.queue_free()
 	await process_frame
@@ -365,7 +362,8 @@ func _run() -> void:
 	_expect(popup.scroll.get_global_rect().encloses(popup._details.get_global_rect()), "Large reset warning in view")
 	await _tap(popup.cancel)
 	await _tap(screen.plans)
-	await _tap(popup.tabs.industry)
+	popup.scroll.ensure_control_visible(popup.cards.industry.panel)
+	await process_frame
 	_expect(popup.cards.industry.button.text.contains("17,424 pts") and popup.cards.industry.button.text.contains("short"), "Full cost and shortfall in English")
 	await _capture("plans-industry-large-en")
 	await _tap(popup.close)
@@ -383,14 +381,12 @@ func _run() -> void:
 	_expect(screen.selection == "bakery" and dock.mode == "ten", "Second tap does not pass through confirmation")
 	_expect(game.used() == 1 and game.level("bakery") == 1 and game.state.balance == "0" and map.street._live(0) and not map.street._live(1), "Map after reset")
 	await _tap(screen.plans)
-	await _tap(popup.tabs.general)
+	popup.scroll.scroll_vertical = 0
+	await process_frame
 	if not extended:
-		_expect(popup.cards.income.button.disabled and popup.cards.income.button.text.contains("20.094 puan eksik"), "General points shortfall")
+		_expect(popup.cards.income.button.disabled and popup.cards.income.button.text.contains("9 puan eksik"), "General points shortfall")
 		_expect(popup.cards.power.button.disabled and popup.cards.power.button.text.contains("31 puan eksik"), "Capacity points shortfall")
-	for key in screen.districts:
-		await _tap(popup.tabs[key])
-		_expect(popup.cards.keys() == [key] + screen.districts[key], "Plan order in " + key)
-	await _tap(popup.tabs.cinar)
+	_expect(popup.cards.size() == 30 and popup.cards.keys()[6] == "income", "Unified plans")
 	if not extended:
 		_expect(not popup.cards.bakery.button.disabled and not popup.cards.apartment.button.disabled and popup.cards.grocery.button.disabled, "Prices allow two early choices")
 		_expect(popup.cards.grocery.button.text.contains("1 puan eksik"), "Exact one-point gap")
@@ -410,7 +406,7 @@ func _run() -> void:
 	var goal := game.target_level("bakery", "max")
 	await _tap(dock.action)
 	_expect(game.level("bakery") == goal and goal > 1 and dock.mode == "max" and screen.selection == "bakery", "Max order and stable mode")
-	print("Idle V3.1 accelerated UI, batches, milestones, reopen, reset +", reward, ", plans, TR/EN. Failures: ", failures.size())
+	print("Idle V3.2 accelerated UI, batches, milestones, reopen, reset +", reward, ", plans, TR/EN. Failures: ", failures.size())
 	screen.queue_free()
 	await process_frame
 	quit(1 if failures else 0)

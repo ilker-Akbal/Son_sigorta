@@ -1,4 +1,4 @@
-"""Generate an Xcode-only StoreKit configuration from the five canonical SKUs."""
+"""Generate an Xcode-only StoreKit configuration from the canonical SKUs."""
 import json
 from pathlib import Path
 import sys
@@ -9,7 +9,7 @@ def fixture(catalog):
     # Test data only. The exported game always gets its label from Product.displayPrice.
     approved = json.loads((Path(__file__).resolve().parents[1] / "apple_prices.json").read_text())
     if approved.keys() != catalog.keys():
-        raise ValueError("Expected the five Son Sigorta product IDs")
+        raise ValueError("Expected every Son Sigorta product ID")
     products = []
     for sku, item in catalog.items():
         products.append({

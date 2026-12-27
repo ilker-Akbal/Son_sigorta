@@ -54,7 +54,7 @@ def build(destination, sdk, configuration):
         subprocess.run([*scons, str(obj)], cwd=engine, check=True)
         swift = work / "storekit.o"
         subprocess.run(["xcrun", "--sdk", sdk, "swiftc", "-sdk", run("xcrun", "--sdk", sdk, "--show-sdk-path"),
-                        "-target", target, "-swift-version", "5", *flags, "-O", "-parse-as-library",
+                        "-target", target, "-swift-version", "5", "-D", "SON_IOS_ADS", *flags, "-O", "-parse-as-library",
                         "-emit-object", here / "StoreBridge.swift", "-o", swift], check=True)
         subprocess.run(["xcrun", "libtool", "-static", "-o", destination / "libSonStoreKit.a",
                         engine / obj, swift], check=True)

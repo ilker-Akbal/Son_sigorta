@@ -1,7 +1,7 @@
 extends SceneTree
 ## Session + actual investment recommendations. Virtual time, isolated saves.
 ## Each executed transaction costs one second in addition to production waits.
-## Optional -- --checkpoint copies a pre-reset profile for Windows smoke tests.
+## Optional -- --checkpoint saves isolated profiles for Windows input checks.
 
 const Session = preload("res://sim/idle_session.gd")
 const Goal = preload("res://ui/idle_goal.gd")
@@ -17,14 +17,17 @@ var failures := PackedStringArray()
 
 
 func _initialize() -> void:
-	var temp := DirAccess.create_temp("idle-v31-pacing-")
+	var temp := DirAccess.create_temp("idle-v32-pacing-")
 	if not temp:
 		quit(1)
 		return
 	var path := temp.get_current_dir()
-	if "--city-only" not in OS.get_cmdline_user_args():
-		_route(path.path_join("clean"))
-	_city(path.path_join("city"))
+	if "--prior-route" in OS.get_cmdline_user_args():
+		_previous_checkpoint(path.path_join("previous"))
+	else:
+		if "--city-only" not in OS.get_cmdline_user_args():
+			_route(path.path_join("clean"))
+		_city(path.path_join("city"))
 	for failure in failures:
 		push_error(failure)
 	quit(0 if failures.is_empty() else 1)
@@ -101,10 +104,10 @@ func _wallet(label: String) -> Array:
 	return options
 
 
-func _checkpoint() -> void:
+func _checkpoint(label: String) -> void:
 	if not "--checkpoint" in OS.get_cmdline_user_args():
 		return
-	var path := ProjectSettings.globalize_path("res://.local/v31/first-reset/").path_join(Session.DIRECTORY)
+	var path := ProjectSettings.globalize_path("res://.local/v32/sim/").path_join(label).path_join(Session.DIRECTORY)
 	if DirAccess.dir_exists_absolute(path) or DirAccess.make_dir_recursive_absolute(path) != OK:
 		failures.append("Checkpoint needs an unused directory")
 		return
@@ -125,13 +128,36 @@ func _route(path: String) -> void:
 	if not _invest_until(_three):
 		return
 	_measure("First three points")
+	_checkpoint("first-reset")
+	_rebuild(false)
+
+
+func _previous_checkpoint(path: String) -> void:
+	# Read an isolated copy of the V3.1 pacing run, never a player profile.
+	var source := ProjectSettings.globalize_path("res://.local/v31/first-reset/idle-v3-1")
+	var destination := path.path_join("idle-v3-1")
+	if not DirAccess.dir_exists_absolute(source) or DirAccess.make_dir_recursive_absolute(destination) != OK:
+		failures.append("Missing isolated V3.1 checkpoint")
+		return
+	for file in ["slot-a.save", "slot-b.save"]:
+		_expect(DirAccess.copy_absolute(source.path_join(file), destination.path_join(file)) == OK, "V3.1 slot copy")
+	now = START + 583614
+	lap = now
+	game = Session.new(path, "tr", now)
+	if game.damaged or game.save_error != OK or game.pending() != "3" or game.state.balance != "31819191":
+		failures.append("Unexpected prior checkpoint")
+		return
+	print("Imported V3.1 pacing checkpoint, earned ", game.state.earned, ", pending ", game.pending())
+	_rebuild(true)
+
+
+func _rebuild(previous_only: bool) -> void:
 	var previous_rate := game.rate()
 	var last := "bakery"
 	for id in game.ids:
 		if game.level(id) > 0:
 			last = id
 	print("Previous frontier: ", last, " at ", previous_rate, "/s")
-	_checkpoint()
 	_act()
 	_expect(game.reset(now), "First reset")
 	_measure("First reset completed")
@@ -140,7 +166,7 @@ func _route(path: String) -> void:
 	actions = 0
 	_act()
 	_expect(game.buy_plan("bakery", now), "Buy bakery plan")
-	_expect(game.rate() == "40" and game.cycle_ticks("bakery") == 3000 and game.cycle_payment("bakery") == "40", "Claimed power and plan")
+	_expect(game.rate() == "40" and game.cycle_ms("bakery") == 1000 and game.cycle_payment("bakery") == "40", "Claimed power and plan")
 	_expect(_wallet("After bakery").is_empty(), "Unspent point cannot buy a plan")
 	if not _invest_until(func(): return game.level("tram") > 0):
 		return
@@ -150,12 +176,70 @@ func _route(path: String) -> void:
 		return
 	var both := _measure("Previous frontier AND income")
 	_expect(both >= 60000 and both <= 120000, "Restore previous income and connections in 60-120s")
+	if previous_only:
+		return
 	if not _invest_until(_three):
 		return
 	_act()
 	_expect(game.reset(now), "Second reset")
 	_measure("Second reset completed")
 	_expect(_wallet("Second reset") == ["apartment", "grocery"], "Natural sequence after second reset")
+	if not _invest_until(func(): return Money.cmp(Money.add(game.state.unspent, game.pending()), "12") >= 0):
+		return
+	_act()
+	_expect(game.reset(now), "Claim just enough for global income")
+	_act()
+	var before := game.rate()
+	_expect(game.buy_plan("income", now) and game.rate() == Money.mul(before, 2) and game.plan_cost("income") == "90", "Global rank 1")
+	_measure("Global I bought for 12, rate before " + before + "/s, session elapsed " + str(now - START) + " ms")
+	lap = now
+	actions = 0
+	while not game.can_buy("apartment"):
+		if now - START > 3600000 or _next_payout_ms() <= 0:
+			failures.append("Next apartment connection stalled")
+			return
+		_advance(_next_payout_ms())
+	_act()
+	_expect(game.buy("apartment", now), "First connection with global I")
+	_measure("Next connection")
+	# Follow recommendations to a three-minute local renovation budget,
+	# then concentrate on the six Cinar buildings. No grants, no ad bonus.
+	var target := "0"
+	for id in game.ids.slice(0, 6):
+		target = Money.add(target, game.upgrade_cost(id, 1, 200))
+	if not _invest_until(func(): return Money.cmp(Money.mul(game.rate(), 180), target) >= 0):
+		return
+	for id in game.ids.slice(0, 6):
+		while game.level(id) < 200:
+			while not game.can_buy(id, "milestone"):
+				if now - START >= 3600000:
+					failures.append("Cinar completion stalled")
+					return
+				_advance(_next_payout_ms())
+			_act()
+			if not game.buy(id, now, "milestone"):
+				failures.append("Could not renovate " + id)
+				return
+	_expect(game.state.monuments.cinar == 1, "Cinar foundation unlocked")
+	_measure("First Cinar completion, session elapsed " + str(now - START) + " ms")
+	_checkpoint("foundation")
+	lap = now
+	actions = 0
+	while Money.cmp(game.state.balance, game.monument_cost("cinar")) < 0:
+		if now - START > 3600000 or _next_payout_ms() <= 0:
+			failures.append("Clock tower stalled")
+			return
+		_advance(_next_payout_ms())
+	_measure("Clock tower affordable")
+	_checkpoint("affordable")
+	before = game.rate()
+	var local := "0"
+	for id in game.ids.slice(0, 6):
+		local = Money.add(local, game.income(id))
+	_act()
+	_expect(game.build_monument("cinar", now) and game.rate() == Money.add(before, local), "Only local rate doubles")
+	print("Cinar ", local, "/s -> ", Money.mul(local, 2), "/s. City ", before, "/s -> ", game.rate(), "/s.")
+	_checkpoint("clock")
 
 
 func _city(path: String) -> void:
@@ -178,45 +262,22 @@ func _city(path: String) -> void:
 	for row in game.data.buildings:
 		game.state.districts[row.district].levels[row.id] = 350 if row.id == "factory" else 200
 	game.state.balance = "100000000000000000000"
+	game._latch_progress(game.state)
 	_expect(game.buy_plan("income", now), "Persist the full city")
 	game = Session.new(path, "tr", now)
-	_expect(not game.damaged and game.used() == 60 and game.state.unspent == "712", "Valid reopened city")
+	_expect(not game.damaged and game.used() == 60 and game.state.unspent == "20797", "Valid reopened city")
+	var before := game.rate()
+	for region in game.state.monuments:
+		_expect(game.build_monument(region, now), "Build " + region)
+	var permanent := game.permanent_rate()
+	_expect(permanent == Money.mul(before, 2), "Four monuments double each district just once")
+	_checkpoint("city")
+	game.state.ads.income_ms = 300000
+	game.state.ads.production_ms = 300000
+	_expect(game.rate() == Money.mul(before, 8), "Both boosts plus one local monument")
 	for id in game.ids:
-		_expect(game.cycle_ticks(id) == 3000, "One-second mature cycles")
-	var regions := {}
-	for row in game.data.buildings:
-		regions[row.district] = Money.add(regions.get(row.district, "0"), game.income(row.id))
-	print("Prepared 24-plot city, L200 except L350 factory. Cash ", game.state.balance, ", total ", game.rate(), "/s, earned ", game.state.earned)
-	print("Claimed ", game.state.claimed, ", unspent ", game.state.unspent, ", available on reset now +", game.pending())
-	for key in ["factory", "industry", "income", "cinar", "market", "pier"]:
-		var gain: String = regions.get(key, game.rate() if key == "income" else game.income("factory"))
-		var price := game.plan_cost(key)
-		print("  ", key, " rank ", game.plan_rank(key), " cost ", price, ", following ",
-				"one-time" if key == "factory" else Money.mul(price, 2), ", current coverage +", gain, "/s")
-
-	# Observe three alternatives from this same snapshot. No spending, extra
-	# plan or repeated level bonus is allowed to speed any of them up.
-	var due := game.pending()
-	var coins := game.price("factory", "milestone")
-	var points := game.plan_cost("factory")
-	var needed := Money.sub(points, game.state.unspent)
-	print("  Factory to L", game.target_level("factory", "milestone"), " costs ", coins,
-			", additional coins ", Money.max_zero_diff(coins, game.state.balance))
-	print("  Factory plan needs ", needed, " points above wallet, ", Money.max_zero_diff(needed, due),
-			" after pending, production left ", game.plan_target("factory"))
-	print("  Additional production for one more point ", game.next_point_target())
-	var upgrade_wait := -1
-	var plan_wait := -1
-	var point_wait := -1
-	for seconds in range(3601):
-		if upgrade_wait < 0 and game.can_buy("factory", "milestone"):
-			upgrade_wait = seconds
-		if plan_wait < 0 and Money.cmp(game.pending(), needed) >= 0:
-			plan_wait = seconds
-		if point_wait < 0 and Money.cmp(game.pending(), due) > 0:
-			point_wait = seconds
-		if mini(mini(upgrade_wait, plan_wait), point_wait) >= 0:
-			break
-		_advance(1000)
-	print("  Shared production: milestone ", upgrade_wait, "s, factory plan on reset ", plan_wait, "s, another point ", point_wait, "s")
-	_expect(mini(mini(upgrade_wait, plan_wait), point_wait) >= 0, "Missing target in one-hour mature-city probe")
+		_expect(game.cycle_ms(id) == 250, "Quarter-second mature cycles")
+	var cash: String = game.state.balance
+	_advance(1000)
+	_expect(game.state.balance == Money.add(cash, game.rate()), "Four payments in one step")
+	print("Prepared 24-building city H=35000, factory L350, others L200. Baseline ", before, "/s -> monuments ", permanent, "/s -> both ad boosts ", game.rate(), "/s.")

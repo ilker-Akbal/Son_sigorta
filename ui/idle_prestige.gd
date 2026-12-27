@@ -15,11 +15,11 @@ var words: Words
 var names: Dictionary
 var districts: Dictionary
 var page := ""
-var tab := "general"
+var _anchor := ""
+var _offset := 0.0
 var close: Button
 var confirm: Button
 var cancel: Button
-var tabs := {}
 var cards := {}
 var body: VBoxContainer
 var scroll: ScrollContainer
@@ -47,7 +47,6 @@ func _line(parent: Control, title: String, pt: int, tone: Color, bold := false, 
 
 func show_page(next: String, title: String, amounts: Array = []) -> void:
 	page = next
-	tabs.clear()
 	cards.clear()
 	for child in _layout.get_children():
 		_layout.remove_child(child)
@@ -61,15 +60,6 @@ func show_page(next: String, title: String, amounts: Array = []) -> void:
 	Style.place(Style.mark(close, "close", Style.PAPER), 11, 11, 26, 26)
 	if page == "plans":
 		_stats = _line(_layout, "", 18, Style.GOLD, true)
-		var navigation := HBoxContainer.new()
-		Paint.spacing(navigation, 4)
-		_layout.add_child(navigation)
-		for id in ["general"] + districts.keys():
-			var label: String = "idle_general" if id == "general" else "idle_district_" + id
-			var button := Style.button(navigation, id, words.text(label), _select.bind(id), false, 15)
-			button.custom_minimum_size.y = 48
-			Paint.spread(button)
-			tabs[id] = button
 	scroll = ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
@@ -95,7 +85,7 @@ func show_page(next: String, title: String, amounts: Array = []) -> void:
 			Paint.spread(confirm)
 			refresh()
 		"plans":
-			_select(tab)
+			_plans()
 		"amounts":
 			for entry in amounts:
 				_line(body, entry[0], 16, Style.DIM, true)
@@ -111,27 +101,43 @@ func _reset() -> void:
 	transact.emit("reset", "")
 
 
-func _select(id: String) -> void:
-	tab = id
-	for key in tabs:
-		for state in ["normal", "pressed", "hover"]:
-			tabs[key].add_theme_stylebox_override(state, Paint.box(Style.SLATE if key == tab else Style.BASE, 12, Style.MINT if key == tab else Style.EDGE, 2 if key == tab else 1))
-	for child in body.get_children():
-		body.remove_child(child)
-		child.queue_free()
-	cards.clear()
-	if tab == "general":
-		_card("income", names.income)
-		_card("power", names.power)
-		_line(body, words.text("idle_plan_hint"), 16, Style.DIM, false, true)
-		_line(body, words.text("idle_power_text"), 16, Style.DIM, false, true)
-	else:
-		_card(tab, words.text("idle_district_bonus"))
-		for key in districts[tab]:
-			_card(key, names[key])
-	scroll.scroll_vertical = 0
+func remember() -> void:
+	if page != "plans":
+		return
+	for key in cards:
+		var panel: Control = cards[key].panel
+		if panel.position.y + panel.size.y > scroll.scroll_vertical:
+			_anchor = key
+			_offset = scroll.scroll_vertical - panel.position.y
+			return
+
+
+func _plans() -> void:
+	# Sort once. Never price-sort live controls under a finger.
+	var keys: Array = []
+	keys.append_array(session.ids)
+	keys.append_array(["income", "power"])
+	keys.append_array(districts.keys())
+	var position := {}
+	var prices := {}
+	for key in keys:
+		position[key] = position.size()
+		prices[key] = session.plan_cost(key)
+		if prices[key] == "0":
+			prices[key] = session._first_cost(key)
+	keys.sort_custom(func(a: String, b: String) -> bool:
+		var diff := Money.cmp(prices[a], prices[b])
+		return diff < 0 or (diff == 0 and position[a] < position[b]))
+	for key in keys:
+		var title: String = words.text("idle_income_of", {"name": words.text("idle_district_" + key)}) if key in districts else names[key]
+		_card(key, title)
 	refresh()
-	Paint.focus_order(Paint.focusable(self))
+	if cards.has(_anchor):
+		var current := scroll
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if current == scroll and visible:
+			scroll.scroll_vertical = roundi(cards[_anchor].panel.position.y + _offset)
 
 
 func _card(key: String, title: String) -> void:
@@ -145,13 +151,13 @@ func _card(key: String, title: String) -> void:
 	Paint.spread(box)
 	row.add_child(box)
 	_line(box, title, 17, Style.PAPER, true, true)
-	var effect := _line(box, "", 16, Style.MINT, true, true)
+	var effect := _line(box, "", 16, Style.MINT, true)
 	var button := Style.button(row, "Buy_" + key, "", transact.emit.bind("buy", key), true, 15)
-	button.custom_minimum_size = Vector2(153, 58 if session.state.settings.large_text else 50)
+	button.custom_minimum_size = Vector2(153, 66 if session.state.settings.large_text else 56)
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	button.add_theme_stylebox_override("disabled", Paint.box(Style.SLATE, 15, Style.EDGE, 1))
 	button.add_theme_color_override("font_disabled_color", Style.DIM)
-	cards[key] = {"effect": effect, "button": button, "title": title}
+	cards[key] = {"panel": panel, "effect": effect, "button": button, "title": title}
 
 
 func refresh() -> void:
@@ -190,7 +196,10 @@ func refresh() -> void:
 				effect = words.text("idle_rank", {"n": session.plan_rank(key)}) + "   " + effect
 			if not owned:
 				effect += " → ×" + Amount.short(Money.twice(current, 1), words)
-			card.effect.text = effect
+			if card.effect.size.x > 0:
+				Style.fit(card.effect, effect)
+			else:
+				card.effect.text = effect
 			var label := words.text("idle_owned")
 			if shortfall:
 				var missing := Money.sub(price, wallet)
@@ -199,6 +208,9 @@ func refresh() -> void:
 			elif not owned:
 				label = words.text("idle_cost_point", {"n": Amount.short(price, words)})
 			Style.fit_button(card.button, label)
+			var focused: bool = card.button.has_focus()
 			card.button.disabled = owned or shortfall or session.damaged
+			if focused and not card.button.has_focus():
+				card.button.grab_focus()
 			card.button.tooltip_text = words.text("idle_price_points", {"n": Amount.full(price, words)}) if price.length() > 6 else ""
 			card.button.accessibility_name = card.title + " · " + effect + " · " + label

@@ -32,6 +32,10 @@ func _initialize() -> void:
 	_migration(path.path_join("migration"))
 	_v2(path.path_join("v2"))
 	_v3(path.path_join("v3"))
+	_v31(path.path_join("v31"))
+	_monument(path.path_join("monument"))
+	_boosts(path.path_join("boosts"))
+	_native(path.path_join("native"))
 	_time(path.path_join("time"))
 	_clock_overlap(path.path_join("overlap"))
 	_failed_award(path.path_join("award"))
@@ -40,7 +44,7 @@ func _initialize() -> void:
 	for message in failures:
 		push_error(message)
 	if failures.is_empty():
-		print("Idle V3.1 cycle cadence, milestone orders, prestige, mixed plan costs, V1/V2/V3 migration and V4 isolation passed.")
+		print("Idle V3.2 production, native clocks, monuments, historical plan prices, purchased credit, V3.1 transfer, cycle cadence, milestone orders, prestige, mixed plan costs, V1/V2/V3 migration and V4 isolation passed.")
 	quit(0 if failures.is_empty() else 1)
 
 
@@ -86,7 +90,7 @@ func _bulk(path: String) -> void:
 		_expect(game.revenue("bakery", row[0]) == str(row[1]) and game.upgrade_cost("bakery", row[0], row[0] + 1) == row[2],
 			"Exact price and income at " + str(row[0]))
 	for row in [[1, 4000, "8"], [50, 3000, "600"], [100, 2000, "1600"], [200, 1000, "4800"]]:
-		_expect(game.cycle_ticks("bakery", row[0]) == 3 * row[1] and game.cycle_payment("bakery", row[0]) == row[2], "Bakery duration and payment")
+		_expect(game.cycle_ticks("bakery", row[0]) == Idle.TICKS_PER_MS * row[1] and game.cycle_payment("bakery", row[0]) == row[2], "Bakery duration and payment")
 	_expect(game.price("bakery", "ten") == "148" and game.price("bakery", "milestone") == "5327", "Sum rounded unit prices")
 	_expect(game.target_level("bakery", "max") == 2 and not game.can_buy("bakery", "max"), "Max fallback quotes one")
 	_expect(game.upgrade_cost("factory", 1, 200) == "52726156762900793589", "Bulk price beyond int64")
@@ -106,6 +110,7 @@ func _bulk(path: String) -> void:
 func _precision(path: String) -> void:
 	var fine := Idle.new(path.path_join("fine"), "tr", START)
 	var coarse := Idle.new(path.path_join("coarse"), "tr", START)
+	fine.state.ads.profile_id = coarse.state.ads.profile_id
 	for game in [fine, coarse]:
 		_expect(game.buy("bakery", START), "Precision fixture")
 		game.state.balance = game.upgrade_cost("bakery", 1, 50)
@@ -161,21 +166,21 @@ func _cadence(path: String) -> void:
 		game.state.earned = Idle.Curves.threshold(q)
 		_expect(game.prestige_multiplier() == "1" and game.reset(START), "No minimum three-point reset or premature power")
 		if q == "1":
-			_expect(game.prestige_multiplier() == "4" and game.cycle_ticks("bakery") == 6000 and game.tick(START + 2000) and game.state.balance == "16", "H1 exact")
+			_expect(game.prestige_multiplier() == "4" and game.cycle_ms("bakery") == 2000 and game.tick(START + 2000) and game.state.balance == "16", "H1 exact")
 		elif q == "2":
-			_expect(game.rate() == "14" and game.cycle_ticks("bakery") == 4000 and not game.tick(START + 1333), "H2 no rounded-down period")
-			_expect(game.tick(START + 1334) and game.state.balance == "18" and game.state.fraction == 666 and game.state.carry == 720000, "H2 first payment 18 and two thirds")
-			_expect(game.state.cycles.bakery == {"phase": 180, "bank": "10080000"} and game.flush(START + 1334), "H2 preserves the next two thirds of a millisecond")
+			_expect(game.rate() == "14" and game.cycle_ticks("bakery") == 16000 and not game.tick(START + 1333), "H2 no rounded-down period")
+			_expect(game.tick(START + 1334) and game.state.balance == "18" and game.state.fraction == 666 and game.state.carry == 2880000, "H2 first payment 18 and two thirds")
+			_expect(game.state.cycles.bakery == {"phase": 180, "bank": "40320000"} and game.flush(START + 1334), "H2 preserves the next two thirds of a millisecond")
 			game = Idle.new(temp, "tr", START + 4000)
 			_expect(game.state.balance == "56" and game.state.fraction == 0 and game.state.carry == 0 and game.state.cycles.bakery.phase == 0, "H2 exactly three cycles in four seconds")
 		else:
-			_expect(game.buy_plan("bakery", START) and game.cycle_payment("bakery") == "40" and game.cycle_ticks("bakery") == 3000, "H3 bakery cycle")
+			_expect(game.buy_plan("bakery", START) and game.cycle_payment("bakery") == "40" and game.cycle_ms("bakery") == 1000, "H3 bakery cycle")
 			_expect(not game.tick(START + 999) and game.tick(START + 1000) and game.state.balance == "40" and game.can_buy("bakery"), "First H3 payout at 1s")
 
 
 func _prestige(path: String) -> void:
 	var game := Idle.new(path, "tr", START)
-	_expect(game.plan_target("income") == "35188930865772218812650" and not game.buy_plan("income", START), "Catalogue visible but no unearned purchase")
+	_expect(game.plan_target("income") == Idle.Curves.threshold("12") and not game.buy_plan("income", START), "Catalogue visible but no unearned purchase")
 	_connect_six(game)
 	var now := START
 	game.state.earned = "462341326"
@@ -229,15 +234,15 @@ func _completion(path: String) -> void:
 	game.state.earned = Idle.Curves.threshold("56304")
 	_expect(game.reset(START) and game.state.unspent == "56304", "Full first layer budget")
 	_expect(game.buy_plan("factory", START) and game.buy_plan("industry", START) and not game.unlocked("factory"), "Unconnected advanced plans before any other purchase")
-	_expect(game.plan_cost("factory") == "0" and game.plan_cost("industry") == "34848" and game.plan_cost("income") == "20097", "Independent prices")
+	_expect(game.plan_cost("factory") == "0" and game.plan_cost("industry") == "34848" and game.plan_cost("income") == "12", "Independent prices")
 	_expect(game.plan_cost("power") == "34" and game.buy_plan("power", START) and not game.buy_plan("power", START) and game.capacity() == 4, "One capacity plan")
-	_expect(game.buy_plan("income", START) and game.plan_cost("income") == "40194", "General plan doubles")
+	_expect(game.buy_plan("income", START) and game.plan_cost("income") == "90", "First general rank")
 	for region in ["cinar", "market", "pier"]:
 		_expect(game.buy_plan(region, START) and game.plan_cost(region) == str(2 * bases[region]), "District repeat price " + region)
 	for id in game.ids:
 		if id != "factory":
 			_expect(game.buy_plan(id, START), "Personal plan " + id)
-	_expect(game.state.unspent == "0" and game.state.claimed == "56304" and game.rate() == "2702608", "Budget exactly exhausted, three doublings and automatic income")
+	_expect(game.state.unspent == "20085" and game.state.claimed == "56304" and game.rate() == "2702608", "Savings from the 12-point first rank, three doublings and automatic income")
 	# One prepared city connects the final business whose plan was bought
 	# before any of its prerequisites. No cash grant qualifies for points.
 	game.state.balance = "100000000000000000000000"
@@ -252,10 +257,10 @@ func _completion(path: String) -> void:
 	game = Idle.new(path, "en", START)
 	_expect(game.state.earned == Idle.Curves.threshold("56304") and game.pending() == "0", "No prestige from fixture money")
 	game.state.earned = Idle.Curves.threshold("96584")
-	_expect(game.reset(START) and game.state.unspent == "40280", "New claims spendable")
+	_expect(game.reset(START) and game.state.unspent == "60365", "New claims spendable")
 	_expect(game.buy_plan("income", START) and game.buy_plan("cinar", START), "Second broad ranks")
 	game = Idle.new(path, "tr", START)
-	_expect(game.state.unspent == "0" and game.plan_cost("cinar") == "172" and game.plan_cost("income") == "80388", "Rank costs persisted")
+	_expect(game.state.unspent == "60189" and game.plan_cost("cinar") == "172" and game.plan_cost("income") == "700", "Rank costs persisted")
 	_expect(game.plan_multiplier("cinar") == "4" and game.plan_multiplier("market") == "2" and game.rate() == "18544192", "Stacked multipliers retained")
 
 
@@ -334,7 +339,7 @@ func _v2(path: String) -> void:
 	game = Idle.new(path, "tr", now)
 	_expect(game.state == expected and game.offline_gain == "0" and game.pending() == "8", "No double migration")
 	_expect(game.reset(now) and game.state.unspent == "14" and game.pending() == "0" and not game.reset(now), "Claim pending once")
-	_expect(game.plan_cost("income") == "80388" and not game.buy_plan("income", now), "New global III cost applies")
+	_expect(game.plan_cost("income") == "700" and not game.buy_plan("income", now), "New global III cost applies")
 	var next := Idle.Curves.threshold(Money.add(game.points(game.state.earned), "1"))
 	_expect(game.next_point_target() == Money.sub(next, game.state.earned), "Anchor translates targets")
 	game.state.earned = next
@@ -358,7 +363,7 @@ func _v2(path: String) -> void:
 	_expect(source.commit(snapshot) == OK, "Seed completed V2 with an unknown extra field")
 	game = Idle.new(complete, "tr", START)
 	_expect(not game.damaged and game.state.anchor_points == "44" and game.pending() == "0" and game.state.unspent == "0", "No old catalogue windfall")
-	_expect(game.rate() == "4256" and game.plan_cost("income") == "160776" and game.plan_rank("cinar") == 0, "V2 ranks retained, district starts at zero")
+	_expect(game.rate() == "4256" and game.plan_cost("income") == "5000" and game.plan_rank("cinar") == 0, "V2 ranks retained, district starts at zero")
 	game.state.earned = Idle.Curves.threshold(Money.add(game.points(game.state.earned), "43"))
 	_expect(game.pending() == "43" and game.reset(START) and game.buy_plan("cinar", START) and game.rate() == "16768", "Formerly capped player can still advance")
 
@@ -387,7 +392,7 @@ func _v3(path: String) -> void:
 	var game := Idle.new(active, "tr", now)
 	_expect(game.offline_gain == "450" and game.state.balance == "650" and game.state.earned == "77828192", "Old 150/s for 3s, partial 750ms banked")
 	_expect(game.pending() == "1" and game.points(game.state.earned) == "0" and game.prestige_multiplier() == "1", "Outgoing period crosses old 1-point boundary before anchoring")
-	_expect(game.state.cycles.bakery == {"phase": 90000, "bank": "121500000000"} and game.rate() == "200", "Old quarter cycle survives new milestones")
+	_expect(game.state.cycles.bakery == {"phase": 90000, "bank": "486000000000"} and game.rate() == "200", "Old quarter cycle survives new milestones")
 	game = Idle.new(active, "tr", now + 2250)
 	_expect(game.offline_gain == "562" and game.state.fraction == 500 and game.state.earned_fraction == 500, "Old bank 112.5 + new production 450")
 	_expect(game.state.anchor_earned == "77828192" and game.pending() == "1", "Old entitlement anchored only once")
@@ -428,11 +433,11 @@ func _v3(path: String) -> void:
 	_expect(DirAccess.remove_absolute(blocked) == OK, "Allow retry of V3 migration")
 	game = Idle.new(planned, "tr", now)
 	_expect(not game.damaged and game.offline_gain == "7200" and game.state.balance == "7400", "Old 2400/s offline without applying M")
-	_expect(game.state.cycles.bakery == {"phase": 180000, "bank": "3888000000000"} and game.state.carry == 36000 and game.state.earned_carry == 1998, "Half-cycle bank 3600, old carries retained")
+	_expect(game.state.cycles.bakery == {"phase": 180000, "bank": "15552000000000"} and game.state.carry == 144000 and game.state.earned_carry == 7992, "Half-cycle bank 3600, old carries retained")
 	_expect(game.state.anchor_earned == "100000000000000007200" and game.state.anchor_points == "153" and game.pending() == "109", "Nested V2 and V3 anchors preserved")
 	_expect(game.state.claimed == "44" and game.state.unspent == "21" and game.rate() == "425600" and game.capacity() == 4, "Existing plans, old costs, M=133")
 	_expect(game.state.shop == snapshot.shop and game.state.settings == snapshot.settings and game.state.legacy_imported, "Receipt, theme, accessibility and import flag")
-	_expect(game.plan_cost("income") == "80388" and game.plan_cost("cinar") == "86" and game.plan_cost("bakery") == "0", "Next broad ranks and personal ownership")
+	_expect(game.plan_cost("income") == "700" and game.plan_cost("cinar") == "86" and game.plan_cost("bakery") == "0", "Next broad ranks and personal ownership")
 	var saved := game.state.duplicate(true)
 	game = Idle.new(planned, "en", now)
 	_expect(game.state == saved and game.offline_gain == "0", "No replay or second anchoring on reload")
@@ -445,6 +450,183 @@ func _v3(path: String) -> void:
 	game = Idle.new(planned, "en", now + 500)
 	_expect(game.state.shop == snapshot.shop and game.state.settings == snapshot.settings and game.plan_cost("cinar") == "172", "Mixed plan ledger and entitlements persist after reset")
 	_expect(hashes == [FileAccess.get_sha256(source.slot_path(0)), FileAccess.get_sha256(source.slot_path(1))], "Both V3 planned slots byte-identical")
+
+
+func _seed_v31(path: String, advanced: bool) -> Dictionary:
+	var game := Idle.new(path, "tr", START)
+	var old := game.state
+	for key in ["monuments", "paid", "ads", "v31_global_rank"]:
+		old.erase(key)
+	old.idle_version = 31
+	old.districts.cinar.levels.bakery = 50
+	old.cycles.bakery = {"phase": 180000, "bank": "324000000000"}
+	old.carry = 123
+	old.earned_carry = 17
+	old.balance = "8192"
+	old.fraction = 750
+	old.earned = "462341326"
+	old.earned_fraction = 510
+	if not advanced:
+		return old
+	# V2 → V3 → V3.1. Old total spent = 23 + 20097*(64-4) + 43*(8-2).
+	old.anchor_earned = "100000000000000007200"
+	old.anchor_points = "153"
+	old.prior_anchor = "10000000000000"
+	old.earned = Idle.Curves.threshold(Money.add("1299856", game.points(old.anchor_earned)))
+	old.claimed = "1300000"
+	old.unspent = "93899"
+	old.prestige_unlocked = true
+	old.old_plans = {"income": 1, "power": 1, "bakery": 1}
+	old.v3_plans = {"income": 2, "cinar": 1, "power": 1, "bakery": 1}
+	old.power_rank = 1
+	old.global_rank = 6
+	old.district_rank.cinar = 3
+	old.building_rank.bakery = 1
+	old.centre = 1
+	for id in old.districts.cinar.levels:
+		old.districts.cinar.levels[id] = 200
+	old.settings.large_text = true
+	old.settings.reduced_motion = true
+	old.shop.receipts[COPPER.sha256_text()] = {"sku": COPPER, "present": true, "revoked": false, "market": "ios"}
+	old.shop.selected = COPPER
+	return old
+
+
+func _v31(path: String) -> void:
+	for advanced in [false, true]:
+		var profile := path.path_join("advanced" if advanced else "normal")
+		var source := SaveStore.new(profile.path_join("idle-v3-1"), func(_data): return true, Callable())
+		var old := _seed_v31(profile, advanced)
+		_expect(source.commit(old) == OK and source.commit(old) == OK, "Isolated V3.1 source")
+		var hashes := [FileAccess.get_sha256(source.slot_path(0)), FileAccess.get_sha256(source.slot_path(1))]
+		var blocked := "%s.tmp-%d" % [profile.path_join(Idle.DIRECTORY + "/slot-a.save"), OS.get_process_id()]
+		_expect(DirAccess.make_dir_recursive_absolute(blocked) == OK, "Interrupt V3.1 migration")
+		var game := Idle.new(profile, "en", START)
+		_expect(not game.damaged and game.save_error != OK and not game.buy_plan("income", START), "No mutation until migration is durable")
+		_expect(DirAccess.remove_absolute(blocked) == OK, "Retry V3.1 migration")
+		game = Idle.new(profile, "en", START)
+		_expect(not game.damaged and game.state.idle_version == 32 and game.offline_gain == "0", "V3.1 loaded")
+		for key in old:
+			if key not in ["cycles", "carry", "earned_carry", "idle_version"]:
+				_expect(game.state[key] == old[key], "V3.1 unchanged " + key)
+		_expect(game.state.carry == old.carry * 4 and game.state.earned_carry == old.earned_carry * 4 and game.cycle_progress("bakery") == 0.5, "Phase and exact subcredits")
+		_expect(game.state.cycles.bakery.bank == Money.mul(old.cycles.bakery.bank, 4), "V3.1 partial bank is rescaled only")
+		_expect(game.state.ads.tutorial and game.state.paid == "0", "Tutorial latch, no invented credit")
+		if advanced:
+			_expect(game.pending() == "9" and game.plan_multiplier("income") == "64" and game.plan_cost("income") == "40000", "r6 effect and new price")
+			_expect(game.state.monuments.cinar == 1 and game.plan_multiplier("cinar") == "8", "District eligibility is distinct from income plans")
+			_expect(game.buy_plan("income", START) and game.state.unspent == "53899" and game.pending() == "9", "Spend just the new rank price")
+			game = Idle.new(profile, "tr", START)
+			_expect(game.plan_cost("income") == "80000" and game.plan_multiplier("income") == "128" and game.state.anchor_earned == old.anchor_earned, "No second price migration")
+			_expect(game.reset(START) and game.state.monuments.cinar == 1 and game.used() == 1, "Unbuilt foundation survives reset")
+		else:
+			_expect(game.pending() == "3" and game.plan_cost("income") == "12", "Normal V3.1 pending and new price")
+			_expect(game.tick(START + 1500) and game.state.balance == "8792" and game.state.carry == 492, "Pending 300 plus new 300 exactly once")
+		_expect(hashes == [FileAccess.get_sha256(source.slot_path(0)), FileAccess.get_sha256(source.slot_path(1))], "Both V3.1 slots untouched")
+
+
+func _monument(path: String) -> void:
+	var game := Idle.new(path, "tr", START)
+	_connect_six(game)
+	game.state.centre = 4
+	var other: String = game.ids[6]
+	game.state.districts.market.levels[other] = 1
+	for id in game.ids.slice(0, 6):
+		game.state.districts.cinar.levels[id] = 199 if id == "tram" else 200
+	game.state.earned = Idle.Curves.threshold("23")
+	var cost := game.monument_cost("cinar")
+	game.state.balance = Money.sub(Money.add(cost, game.price("tram")), "1")
+	_expect(not game.build_monument("cinar", START) and game.buy("tram", START), "Last 199→200")
+	_expect(game.state.monuments.cinar == 1 and not game.build_monument("cinar", START), "A foundation does not grant a free tower")
+	var now := START + 1500
+	game.tick(now)
+	var before := game.state.duplicate(true)
+	var rates := {}
+	for id in game.ids:
+		rates[id] = game.income(id)
+	var blocked := _block_next(game)
+	_expect(not game.build_monument("cinar", now) and game.state == before, "Interrupted build is atomic")
+	_expect(DirAccess.remove_absolute(blocked) == OK, "Allow tower retry")
+	var used := game.used()
+	_expect(game.build_monument("cinar", now) and not game.build_monument("cinar", now) and game.state.monuments.cinar == 2, "One purchase only")
+	_expect(game.state.balance == Money.sub(before.balance, cost) and game.state.earned == before.earned and game.used() == used and game.state.cycles == before.cycles, "No extra power, phase, points or production")
+	for id in game.ids:
+		_expect(game.income(id) == (Money.mul(rates[id], 2) if id in game.ids.slice(0, 6) else rates[id]), "Local speed only " + id)
+	game.state.ads.income_ms = 299000
+	game.state.ads.production_ms = 230000
+	game.state.ads.last_cash_ms = 1000
+	game.state.ads.next_ms = 158000
+	var offer := game._new_id()
+	game.state.ads.pending[offer] = {"profile_id": game.state.ads.profile_id, "placement": "cash", "amount": "8", "period": "", "offer_id": offer, "duration_ms": 0}
+	var ads: Dictionary = game.state.ads.duplicate(true)
+	_expect(game.reset(now) and game.state.unspent == "23" and game.buy_plan("income", now), "23 funds first 12 without personal plans")
+	_expect(game.state.unspent == "11" and game.plan_cost("income") == "90" and game.state.ads == ads, "Next rank and untouched timers")
+	game = Idle.new(path, "tr", now)
+	_expect(game.used() == 1 and game.state.balance == "0" and game.state.centre == 0 and game.state.monuments.cinar == 2, "Tower persists after decommission")
+	_expect(game.state.ads == ads and game.permanent_rate() == "560" and game.income("tram") == "0" and game.rate() == "2240", "Free bakery alone uses tower, plans and both boosts")
+
+
+func _forty(path: String) -> Idle:
+	var game := Idle.new(path, "tr", START)
+	_connect_six(game)
+	game.state.earned = Idle.Curves.threshold("3")
+	_expect(game.reset(START) and game.buy_plan("bakery", START) and game.rate() == "40", "Normal bakery 40/s")
+	return game
+
+
+func _boosts(path: String) -> void:
+	for row in [[0, 0, 0, 1000, "40", "40"], [1, 0, 0, 1000, "80", "80"], [0, 1, 0, 500, "40", "80"],
+			[1, 1, 0, 500, "80", "160"], [1, 1, 2, 250, "80", "320"]]:
+		var game := _forty(path.path_join(row[5] + "-" + row[4]))
+		game.state.monuments.cinar = row[2]
+		game.state.ads.income_ms = row[0] * 300000
+		game.state.ads.production_ms = row[1] * 300000
+		_expect(game.rate() == row[5] and game.cycle_ms("bakery") == row[3] and game.cycle_payment("bakery") == row[4], "Steady rate table " + str(row))
+		_expect(not game.tick(START + row[3] - 1) and game.tick(START + row[3]) and game.state.balance == row[4], "Cycle boundary " + str(row))
+		game.tick(START + 1000)
+		_expect(game.state.balance == row[5], "One second earned " + str(row))
+	var mixed := _forty(path.path_join("mixed"))
+	mixed.tick(START + 250)
+	mixed.state.ads.income_ms = 125
+	mixed.state.ads.production_ms = 250
+	_expect(not mixed.tick(START + 749) and mixed.tick(START + 750) and mixed.state.balance == "50", "Mixed cycle 10 + 20 + 10 + 10")
+	var fine := _forty(path.path_join("fine"))
+	var coarse := _forty(path.path_join("coarse"))
+	fine.state.ads.profile_id = coarse.state.ads.profile_id
+	for g in [fine, coarse]:
+		g.state.districts.cinar.levels.apartment = 50
+		g.state.monuments.cinar = 2
+		g.tick(START + 83)
+		g.state.ads.income_ms = 1771
+		g.state.ads.production_ms = 2345
+	for ms in range(84, 4051):
+		fine.tick(START + ms)
+	coarse.tick(START + 4050)
+	_expect(fine.state == coarse.state, "Twelfth-millisecond cycles keep exact fractions across two expiries")
+
+
+func _native(path: String) -> void:
+	var game := _forty(path)
+	game.state.balance = "9"
+	_expect(game.cash_quote() == "0", "Skip zero quote")
+	game.state.balance = "199"
+	_expect(game.cash_quote() == "19", "Floor tenth")
+	game.state.balance = "10000000000000000000000000"
+	game.state.ads.income_ms = 300000
+	game.state.ads.production_ms = 300000
+	_expect(game.cash_quote() == "7200", "Quote capped at 180 seconds of permanent rate")
+	game.state.balance = "0"
+	_expect(game.native_open(START + 1000) and not game.native_open(START + 1000) and game.state.balance == "160", "Active first second and single fullscreen flow")
+	_expect(game.flush(START + 3000) and not game.resume(START + 5000) and game.offline_gain == "0", "Native background transition never offers offline ad")
+	_expect(game.native_close(START + 6000) and game.state.ads.offline.is_empty() and game.state.balance == "360", "Five overlay seconds once at 40/s")
+	_expect(game.state.ads.active_ms == 1000 and game.state.ads.production_ms == 299000, "Overlay freezes temporary clock")
+	game = Idle.new(path, "tr", START + 10000)
+	_expect(game.offline_gain == "160" and game.state.balance == "520" and game.state.ads.income_ms == 299000 and game.state.ads.active_ms == 1000, "Offline without consuming or applying boosts")
+	var period: Dictionary = game.state.ads.offline.duplicate()
+	_expect(period.amount == "160" and not period.claimed and not period.dismissed, "One durable offline period")
+	game = Idle.new(path, "tr", START + 10000)
+	_expect(game.offline_gain == "0" and game.state.ads.offline == period and game.tick(START + 11000) and game.state.balance == "680", "No offline replay, boost resumes")
+	_expect(game.resume(START + 12000) and game.state.ads.offline.id != period.id and game.state.ads.offline.amount == "40", "Next interval has a distinct ID")
 
 
 func _time(path: String) -> void:
@@ -553,10 +735,17 @@ func _import(path: String) -> void:
 	var game := Idle.new(path, "tr", START)
 	_expect(game.has_legacy() and game.state.settings.language == "tr" and game.state.shop == Ledger.empty(), "Opt-in only")
 	_expect(game.buy("bakery", START) and game.import_legacy(START + 4000), "Explicit V4 import")
-	_expect(game.state.settings == snapshot.profile.settings and game.state.balance == "8" and game.level("bakery") == 1, "No cash conversion or idle reset")
+	_expect(game.state.settings == snapshot.profile.settings and game.state.balance == "258" and game.state.paid == "250" and game.level("bakery") == 1, "Only undelivered verified credit moves to the idle wallet")
 	_expect(game.state.shop.selected == COPPER and Ledger.owns(game.state.shop, COPPER), "Active theme retained")
+	_expect(game.state.shop.receipts == snapshot.shop.receipts and game.state.shop.intents == snapshot.shop.intents and game.state.shop.owed.is_empty(), "Receipts and pending intents migrate without replay")
+	_expect(game.buy("bakery", START + 4000) and game.state.balance == "248" and game.state.paid == "248", "Spend 8 earned before 2 purchased")
 	_expect(not game.set_option("theme", NIGHT, START + 4000) and not game.set_option("theme", CASH, START + 4000), "No revoked or consumable entitlement")
 	_expect(game.set_option("theme", "", START + 4000) and game.set_option("theme", COPPER, START + 4000), "Owned theme selection")
 	game = Idle.new(path, "tr", START + 4000)
 	_expect(not game.has_legacy() and not game.import_legacy(START + 4000) and game.state.shop.selected == COPPER, "Import retained exactly once")
+	game.state.earned = Idle.Curves.threshold("3")
+	game.state.prestige_unlocked = true
+	game.state.claimed = "1"
+	game.state.unspent = "1"
+	_expect(game.reset(START + 4000) and game.state.balance == "248" and game.state.paid == "248", "Unused purchased credit survives reset")
 	_expect(hashes == [FileAccess.get_sha256(a), FileAccess.get_sha256(b)] and Campaign.new(path, "tr").game.state == snapshot, "Both V4 slots byte-identical")

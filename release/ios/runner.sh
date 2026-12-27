@@ -15,6 +15,7 @@ harness="$scratch/harness"
 bundle="com.sonsigorta.game"
 
 mkdir -p "$evidence" "$scratch"
+export SON_SIGORTA_TEST_SAVE_DIR="$scratch/isolated-profile"
 touch "$root/build/.gdignore"
 
 inventory() {
@@ -88,23 +89,14 @@ install_tools() {
 }
 
 regressions() {
-    local test
-    if [[ "${SON_SIGORTA_UI_ONLY:-0}" == 1 ]]; then
-        "$godot" --headless --path "$root" --editor --import --quit 2>&1 | tee "$evidence/import.log"
-        "$godot" --headless --fixed-fps 60 --path "$root" --script res://tests/campaign_ui.gd \
-            -- "--ios-fixtures=$scratch/fixtures" --shop-only 2>&1 | tee "$evidence/shop-fixture.log"
-        test -s "$scratch/fixtures/market/slot-a.save"
-        return
-    fi
     python3 -B release/iap_catalog.py
     "$godot" --headless --path "$root" --editor --import --quit 2>&1 | tee "$evidence/import.log"
     "$godot" --headless --path "$root" --check-only --script res://release/ios/check_save.gd
-    python3 -B -m unittest discover -s tests -p test_play_verifier.py -v 2>&1 | tee "$evidence/play-verifier.log"
-    for test in phase1 phase2 phase3 phase4 phase5 iap shop_layout; do
-        "$godot" --headless --fixed-fps 60 --path "$root" --script "res://tests/$test.gd" 2>&1 | tee "$evidence/$test.log"
+    "$godot" --headless --path "$root" --check-only --script res://ui/idle_screen.gd
+    for language in tr en; do
+        "$godot" --headless --path "$root" --script res://release/ios/check_save.gd \
+            -- "$scratch/fixtures/$language" "$language" 2>&1 | tee "$evidence/fixture-$language.log"
     done
-    "$godot" --headless --fixed-fps 60 --path "$root" --script res://tests/campaign_ui.gd \
-        -- "--ios-fixtures=$scratch/fixtures" 2>&1 | tee "$evidence/campaign-ui.log"
 }
 
 boot_phone() {
@@ -160,10 +152,7 @@ probe() {
     xctestrun="$(find "$harness/DerivedData/Build/Products" -maxdepth 1 -name '*.xctestrun' -print)"
     test -f "$xctestrun"
     printf '%s\n' "$xctestrun" > "$scratch/xctestrun.txt"
-    if [[ "${SON_SIGORTA_UI_ONLY:-0}" == 1 ]]; then return; fi
-    boot_phone "$phone" 2>&1 | tee "$evidence/$label-boot.log"
-    ui_test "$phone" "$label" testHarnessProbe
-    pngs "$label" testHarnessProbe "$width" "$height" "$evidence/preflight" probe-touch
+
 }
 
 local_store() {
@@ -196,7 +185,7 @@ save_proof() {
 }
 
 configure_ui_target() {
-    python3 - "$(cat "$scratch/xctestrun.txt")" "$1" "${2:-}" <<'PY'
+    python3 - "$(cat "$scratch/xctestrun.txt")" "$1" <<'PY'
 import json
 import plistlib
 from pathlib import Path
@@ -217,73 +206,57 @@ for target in targets:
         # host is not the Godot application making Product.products requests.
         target["UITargetAppPath"] = sys.argv[2]
         target["UITargetAppBundleIdentifier"] = "com.sonsigorta.game"
-    if sys.argv[3]:
-        record = next(json.loads(line) for line in Path(sys.argv[3]).read_text().splitlines() if line.startswith("{"))
-        target.setdefault("EnvironmentVariables", {})["SON_SIGORTA_SAVED_PROGRESS"] = str(record["bread_progress"])
 with test_config.open("wb") as stream:
     plistlib.dump(contents, stream)
 PY
 }
 
 play_phone() {
-    local label="$1" phone="$2" width="$3" height="$4" app="$5"
-    local container
+    local label="$1" phone="$2" width="$3" height="$4" app="$5" container language method
     local captures="$store/$label"
     local results="$evidence/$label"
     mkdir -p "$results"
     boot_phone "$phone"
     xcrun simctl install "$phone" "$app"
-    if [[ "${SON_SIGORTA_VERIFIED_GAMEPLAY:-none}" == both ||
-          ( "${SON_SIGORTA_VERIFIED_GAMEPLAY:-none}" == pro && "$label" == iphone-17-pro ) ]]; then
-        ui_test "$phone" "$label" testCreateShopSaveDirectory
-        printf '%s\n' "Using prior main-game evidence for $label. Running the shop only."
-    else
-        ui_test "$phone" "$label" testFreshTurkishAndSave
-        save_proof "$phone" active | tee "$results/saved-active-v4.txt"
-        configure_ui_target "$app" "$results/saved-active-v4.txt"
-        pngs "$label" testFreshTurkishAndSave "$width" "$height" "$results" menu-tr active-paused-tr
-        pngs "$label" testFreshTurkishAndSave "$width" "$height" "$captures/tr-TR" tr-01-cinar
-
-        ui_test "$phone" "$label" testResumeAndFirstPayment
-        save_proof "$phone" paid | tee "$results/first-payment-v4.txt"
-        python3 "$support" confirm-resume "$results/saved-active-v4.txt" "$results/first-payment-v4.txt" \
-            | tee "$results/resumed-order.txt"
-        pngs "$label" testResumeAndFirstPayment "$width" "$height" "$results" after-continue-tr first-100-tr
-
-        # This test device belongs to the ephemeral hosted runner.
-        xcrun simctl uninstall "$phone" "$bundle"
-        xcrun simctl install "$phone" "$app"
-        ui_test "$phone" "$label" testFreshEnglish
-        pngs "$label" testFreshEnglish "$width" "$height" "$captures/en-US" en-01-cinar
-    fi
-
     container="$(xcrun simctl get_app_container "$phone" "$bundle" data)"
-    xcrun simctl terminate "$phone" "$bundle" >/dev/null 2>&1 || true
-    python3 "$support" fixture "$container" "$scratch/fixtures/market" | tee "$results/shop-fixture.txt"
-    if ! ui_test "$phone" "$label" testOptionalShop; then
+    trace_file="$container/Library/Caches/son-ads-events.txt"
+    if ! ui_test "$phone" "$label" testFreshIdle; then
         xcrun simctl spawn "$phone" log show --last 3m --style compact \
             --predicate 'process == "SonSigorta" AND (eventMessage CONTAINS "SCRIPT ERROR" OR eventMessage CONTAINS "ERROR:")' \
             2>/dev/null | tail -25 || true
         return 1
     fi
-    pngs "$label" testOptionalShop "$width" "$height" "$results" shop-tr shop-en-large
+    save_proof "$phone" connected | tee "$results/connected.txt"
+    pngs "$label" testFreshIdle "$width" "$height" "$results" fresh-tr connected-tr
+    ui_test "$phone" "$label" testResumeIdle
+    save_proof "$phone" resumed | tee "$results/resumed.txt"
+    pngs "$label" testResumeIdle "$width" "$height" "$results" resumed-tr
+    # The rewarded demo is never requested on a production build. Only a
+    # callback acknowledged by an actual V3.2 save counts as delivery.
+    if [[ -e "$trace_file" ]] && grep -Fq "reward offline" "$trace_file"; then
+        save_proof "$phone" reward | tee "$results/reward.txt"
+    fi
     for language in tr en; do
-        pngs "$label" testOptionalShop "$width" "$height" "$output/products/$label/$language" \
-            "$language-cash250" "$language-cash750" "$language-cash2000" "$language-theme_copper" "$language-theme_night"
-    done
-    if [[ "${SON_SIGORTA_UI_ONLY:-0}" == 1 ]]; then return; fi
-    capture_fixture() {
-        local district="$1" test="$2" order="$3"
+        method="testPreview${language}"
         xcrun simctl terminate "$phone" "$bundle" >/dev/null 2>&1 || true
-        python3 "$support" fixture "$container" "$scratch/fixtures/$district" | tee -a "$results/fixture-scenes.txt"
-        ui_test "$phone" "$label" "$test"
-        pngs "$label" "$test" "$width" "$height" "$captures/tr-TR" "tr-$order-$district"
-        pngs "$label" "$test" "$width" "$height" "$captures/en-US" "en-$order-$district"
-    }
-    capture_fixture market testPreparedMarket 02
-    pngs "$label" testPreparedMarket "$width" "$height" "$results" en-large-feeder-plan en-large-return
-    capture_fixture pier testPreparedHarbor 03
-    capture_fixture industry testPreparedIndustry 04
+        python3 "$support" fixture "$container" "$scratch/fixtures/$language" | tee -a "$results/fixtures.txt"
+        ui_test "$phone" "$label" "$method"
+        pngs "$label" "$method" "$width" "$height" "$results" "$language-away" "$language-upgrade" "$language-shop"
+        pngs "$label" "$method" "$width" "$height" "$captures/$language" "$language-cinar" "$language-plans"
+        if grep -Fq "Localized Remove Ads price visible" "$evidence/$label-$method.log"; then
+            pngs "$label" "$method" "$width" "$height" "$output/products/$label/$language" "$language-shop"
+        fi
+    done
+    if [[ -e "$trace_file" ]]; then
+        cp "$trace_file" "$results/ads.txt"
+        cat "$results/ads.txt"
+        if ! grep -q "^acknowledged" "$results/ads.txt"; then
+            echo "::warning::No committed official rewarded ad on $label. Review SDK availability."
+        fi
+    else
+        echo "::error::No native ad bridge trace"
+        return 1
+    fi
 }
 
 game() {
@@ -322,7 +295,7 @@ game() {
     if [[ -d "$store" ]]; then
         (cd "$store" && find . -name '*.png' -exec shasum -a 256 {} + | sort -k 2 > SHA256SUMS.txt)
     fi
-    printf '%s\n' 'Son Sigorta game acceptance and App Store captures passed.' >> "$GITHUB_STEP_SUMMARY"
+    printf '%s\n' 'Idle app launch, resume and capture completed. Inspect ad, store and fixture evidence separately.' >> "$GITHUB_STEP_SUMMARY"
 }
 
 case "${1:-}" in

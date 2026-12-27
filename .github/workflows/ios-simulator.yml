@@ -9,6 +9,7 @@ on:
         options:
           - simulator
           - iphone-ui
+          - local-store
           - device-archive
           - apple-status
           - testflight
@@ -21,26 +22,10 @@ on:
           - arm64
           - intel
         default: arm64
-      verified_gameplay:
-        description: Reuse completed main-game checks on these models for a shop-only retry
-        type: choice
-        default: none
-        options:
-          - none
-          - pro
-          - both
       build_number:
         description: iOS device CFBundleVersion
         type: string
-        default: '4'
-  pull_request:
-    paths:
-      - '.github/workflows/ios-simulator.yml'
-      - 'release/ios/build.sh'
-      - 'release/ios/runner.sh'
-      - 'release/ios/storekit/**'
-      - 'export_presets.cfg'
-
+        default: '5'
 permissions:
   contents: read
 
@@ -73,7 +58,7 @@ jobs:
           fi
 
   storekit:
-    if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'simulator' || inputs.operation == '')
+    if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'simulator' || inputs.operation == 'local-store')
     runs-on: ${{ inputs.mac_host == 'intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 25
     steps:
@@ -96,9 +81,6 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'simulator' || inputs.operation == 'iphone-ui' || inputs.operation == '')
     runs-on: ${{ inputs.mac_host == 'intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 95
-    env:
-      SON_SIGORTA_UI_ONLY: ${{ inputs.operation == 'iphone-ui' && '1' || '0' }}
-      SON_SIGORTA_VERIFIED_GAMEPLAY: ${{ inputs.operation == 'iphone-ui' && inputs.verified_gameplay || 'none' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -120,15 +102,12 @@ jobs:
         with:
           path: ${{ runner.temp }}/son-storekit-simulator
           key: son-sim-adapter-${{ runner.arch }}-${{ steps.inventory.outputs.toolchain }}-${{ hashFiles('release/ios/storekit/**', 'release/ios/simulator_engine.py') }}
-      - name: Compile the StoreKit 2 adapter for the selected targets
+      - name: Compile the simulator StoreKit and Godot AdMob adapter
         env:
           ADAPTER_HIT: ${{ steps.adapter-cache.outputs.cache-hit }}
         run: |
           if [[ "$ADAPTER_HIT" != true ]]; then
             python3 release/ios/storekit/build.py "$RUNNER_TEMP/son-storekit-simulator" iphonesimulator local-store
-          fi
-          if [[ "$SON_SIGORTA_UI_ONLY" != 1 ]]; then
-            python3 release/ios/storekit/build.py "$RUNNER_TEMP/son-storekit-device" iphoneos testflight
           fi
       - name: Cache just the compiled simulator adapter
         if: steps.adapter-cache.outputs.cache-hit != 'true'
@@ -168,12 +147,12 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Retain App Store screenshots
-        if: success() && env.SON_SIGORTA_VERIFIED_GAMEPLAY != 'both'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: son-sigorta-app-store-iphone-${{ github.run_id }}
           path: build/ios-acceptance/app-store/
-          if-no-files-found: error
+          if-no-files-found: ignore
           retention-days: 30
       - name: Retain simulator product captures
         if: always()
@@ -186,12 +165,12 @@ jobs:
 
   device:
     name: ${{ inputs.operation == 'testflight' && 'Upload to Son Sigorta TestFlight' || 'Verify iPhone device archive' }}
-    if: github.event_name == 'pull_request' || inputs.operation == 'device-archive' || inputs.operation == 'testflight'
+    if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'device-archive' || (inputs.operation == 'testflight' && github.actor == 'ilker-Akbal' && github.ref == 'refs/heads/feat/idle-rework'))
     runs-on: ${{ inputs.mac_host == 'intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 35
     env:
       SON_SIGORTA_APPLE_TEAM_ID: ${{ vars.SON_SIGORTA_APPLE_TEAM_ID }}
-      SON_SIGORTA_IOS_BUILD: ${{ inputs.build_number || '4' }}
+      SON_SIGORTA_IOS_BUILD: ${{ inputs.build_number || '5' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

@@ -21,17 +21,6 @@ private struct Frame {
         }
     }
 
-    var breadProgress: Int? {
-        for word in words {
-            let text = Self.key(word.text)
-            if let range = text.range(of: #"\b(?:firin|oven) [0-6] ?/ ?6\b"#, options: .regularExpression),
-               let count = text[range].first(where: { $0.isNumber })?.wholeNumberValue {
-                return count
-            }
-        }
-        return nil
-    }
-
     static func key(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
             .replacingOccurrences(of: "ı", with: "i")
@@ -95,209 +84,117 @@ final class AcceptanceTests: XCTestCase {
     }
 
     @MainActor
-    func testHarnessProbe() throws {
-        let screen = GameScreen(app: XCUIApplication(bundleIdentifier: "com.sonsigorta.game.acceptancehost"))
+    private func launch(_ language: String) throws -> GameScreen {
+        let screen = GameScreen(app: XCUIApplication())
+        screen.app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "tr" ? "tr_TR" : "en_US"]
         screen.app.launch()
-        _ = try screen.waitFor("Türkçe")
-        try screen.tap("Simulator check")
-        keep(try screen.waitFor("Touch passed"), as: "probe-touch")
+        _ = try screen.wait("Idle game or offline dialog", for: 75) { frame in
+            ["Prestij", "Prestige", "Planlar", "Plans", "Sen yokken", "While you were away"].contains {
+                frame.find($0, exact: false) != nil
+            }
+        }
+        return screen
     }
 
     @MainActor
-    func testFreshTurkishAndSave() throws {
+    private func settle(_ seconds: TimeInterval = 1.0) {
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: seconds))
+    }
+
+    @MainActor
+    func testFreshIdle() throws {
         let screen = try launch("tr")
-        keep(try screen.waitFor("Yeni Oyun"), as: "menu-tr")
-        try screen.tap("Yeni Oyun")
-        try powerBakery(screen, title: "Çınar Mahallesi", bakery: "Fırın 3")
-        let active = try screen.wait("bread in progress", for: 6) { (1...5).contains($0.breadProgress ?? 0) }
-        try screen.tap("Menü", from: active, in: 0...0.25)
-        keep(active, as: "tr-01-cinar")
-        keep(try screen.waitFor("Vardiya duraklatıldı"), as: "active-paused-tr")
-        try screen.tap("Kaydet ve ana menüye dön", exact: false)
-        _ = try screen.waitFor("Devam Et")
+        settle(3)
+        let first = try screen.waitFor("elektriği", in: 0.55...0.98, exact: false)
+        keep(first, as: "fresh-tr")
+        try screen.tap("elektriği", from: first, in: 0.55...0.98, exact: false)
+        let connected = try screen.waitFor("Haritada bul", in: 0.55...0.98, exact: false)
+        keep(connected, as: "connected-tr")
+        settle(3)
         screen.app.terminate()
     }
 
     @MainActor
-    func testResumeAndFirstPayment() throws {
+    func testResumeIdle() throws {
         let screen = try launch("tr")
-        try screen.tap("Devam Et")
-        let saved = try XCTUnwrap(Int(ProcessInfo.processInfo.environment["SON_SIGORTA_SAVED_PROGRESS"] ?? ""))
-        let resumed = try screen.wait("restored bakery order or its first payment") {
-            (1...5).contains($0.breadProgress ?? 0) || $0.find("100", in: 0...0.25) != nil
-        }
-        if let progress = resumed.breadProgress, (1...5).contains(progress) {
-            XCTAssertGreaterThanOrEqual(progress, saved)
-            print("Son Sigorta resumed bread progress: \(progress)/6")
+        _ = try screen.waitFor("Sen yokken", exact: false)
+        settle(8)
+        let resumed = try screen.waitFor("Devam", exact: false)
+        keep(resumed, as: "resumed-tr")
+        // This app is compiled with the official Google demo placements. Never
+        // tap ad content or a close control. Let the rewarded video finish.
+        if let button = resumed.find("Reklam izle", in: 0.35...0.83, exact: false) {
+            screen.tap(x: button.x, y: button.y)
+            settle(3)
+            keep(try screen.read(), as: "native-presentation")
+            settle(50)
+            keep(try screen.read(), as: "native-after")
         } else {
-            print("The saved \(saved)/6 order paid before the first post-Continue screenshot")
+            print("No offline rewarded placement available on this launch")
+            try screen.tap("Devam", from: resumed, exact: false)
+            _ = try screen.waitFor("Haritada bul", exact: false)
         }
-        keep(resumed, as: "after-continue-tr")
-        let paid = try screen.wait("100 funds in the wallet", for: 12) { $0.find("100", in: 0...0.25) != nil }
-        keep(paid, as: "first-100-tr")
-    }
-
-    @MainActor
-    func testCreateShopSaveDirectory() throws {
-        let screen = try launch("tr")
-        try screen.tap("Yeni Oyun")
-        _ = try screen.waitFor("Çınar Mahallesi")
         screen.app.terminate()
     }
 
     @MainActor
-    func testOptionalShop() throws {
+    func testPreviewtr() throws { try preview("tr") }
+
+    @MainActor
+    func testPreviewen() throws { try preview("en") }
+
+    @MainActor
+    private func preview(_ language: String) throws {
+        let english = language == "en"
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "LocalProducts", withExtension: "storekit"))
         let session = try SKTestSession(contentsOf: fixture)
         session.storefront = "TUR"
         session.locale = Locale(identifier: "tr_TR")
         session.clearTransactions()
         defer { session.clearTransactions() }
-        let screen = try launch("tr")
-        try inspectShop(screen, english: false)
-        try screen.tap("Ayarlar")
-        try screen.tap("English")
-        try screen.tap("Large text Off", exact: false)
-        try screen.tap("Close", in: 0.7...1)
-        try inspectShop(screen, english: true)
-    }
 
-    @MainActor
-    private func inspectShop(_ screen: GameScreen, english: Bool) throws {
-        let language = english ? "en" : "tr"
-        let back = english ? "Back to products" : "Ürünlere dön"
-        let buy = english ? "Buy" : "Satın al"
-        let items = [
-            ("cash250", "250 Kasa Parası", "250 District Credits"),
-            ("cash750", "750 Kasa Parası", "750 District Credits"),
-            ("cash2000", "2000 Kasa Parası", "2000 District Credits"),
-            ("theme_copper", "Bakır Hat Teması", "Copper Grid Theme"),
-            ("theme_night", "Gece Hat Teması", "Night Grid Theme")
-        ]
-        try screen.tap(english ? "Shop" : "Mağaza")
-        _ = try screen.waitFor("App Store")
-        let listing = try screen.wait("store response and restore control", for: 35) { frame in
-            frame.find(english ? "Restore purchases" : "Satın almaları geri yükle", in: 0.6...1) != nil &&
-                frame.find(english ? "Loading products" : "Ürünler yükleniyor", exact: false) == nil
-        }
-        keep(listing, as: english ? "shop-en-large" : "shop-tr")
-        for (suffix, tr, en) in items {
-            let name = english ? en : tr
-            try screen.tap(name, exact: false)
-            let panel = try screen.waitFor(back, in: 0.7...1)
-            XCTAssertNotNil(panel.find(name, exact: false))
-            XCTAssertNotNil(panel.find(english ? (suffix.hasPrefix("cash") ? "district" : "grid") :
-                                       (suffix.hasPrefix("cash") ? "mahalle" : "görünüm"), exact: false))
-            if let button = panel.find(buy, in: 0.55...0.96, exact: false) {
-                XCTAssertTrue(button.text.contains(where: { $0.isNumber }))
-                XCTAssertGreaterThan(button.bounds.minY, 0.035)
-                print("StoreKit UI \(language) \(suffix) \(button.text)")
-            } else {
-                XCTAssertNotNil(panel.find(english ? "Try again" : "Tekrar dene"))
-                print("No storefront offer in simulator for \(language) \(suffix)")
+        let screen = try launch(language)
+        let next = english ? "Continue" : "Devam"
+        let plans = english ? "Plans" : "Planlar"
+        let locate = english ? "Locate" : "Haritada bul"
+        let heading = english ? "Permanent plans" : "Kalıcı planlar"
+        _ = try screen.waitFor(next, exact: false)
+        settle(8)
+        let away = try screen.waitFor(next, exact: false)
+        keep(away, as: "\(language)-away")
+        try screen.tap(next, from: away, exact: false)
+        settle()
+        let city = try screen.waitFor(locate, in: 0.50...0.98, exact: false)
+        keep(city, as: "\(language)-cinar")
+        try screen.tap(locate, from: city, in: 0.50...0.98, exact: false)
+        settle()
+        let panel = try screen.waitFor(plans, in: 0...0.2, exact: false)
+        keep(panel, as: "\(language)-upgrade")
+        try screen.tap(plans, from: panel, in: 0...0.2, exact: false)
+        let listing = try screen.waitFor(heading, exact: false)
+        keep(listing, as: "\(language)-plans")
+        let title = try XCTUnwrap(listing.find(heading, exact: false))
+        screen.tap(x: 0.886, y: title.y)
+        let board = try screen.waitFor(plans, in: 0...0.2, exact: false)
+        let tab = try XCTUnwrap(board.find(plans, in: 0...0.2, exact: false))
+        screen.tap(x: 0.93, y: tab.y)
+        let item = english ? "Remove Ads" : "Reklamları Kaldır"
+        try screen.tap(item, exact: false)
+        let shop = try screen.waitFor(english ? "Restore purchases" : "geri yükle", in: 0.55...0.97, exact: false)
+        let deadline = Date(timeIntervalSinceNow: 18)
+        var frame = shop
+        while Date() < deadline {
+            if let button = frame.find(english ? "Buy" : "Satın al", in: 0.2...0.54, exact: false),
+               button.text.contains(where: { $0.isNumber }) {
+                print("Localized Remove Ads price visible", button.text)
+                break
             }
-            keep(panel, as: "\(language)-\(suffix)")
-            try screen.tap(back, from: panel, in: 0.7...1)
+            settle(0.5)
+            frame = try screen.read()
         }
-        try screen.tap(english ? "Close" : "Kapat", in: 0.7...1)
-        _ = try screen.waitFor(english ? "New Game" : "Yeni Oyun")
-    }
-
-    @MainActor
-    func testFreshEnglish() throws {
-        let screen = try launch("tr")
-        try english(screen)
-        try screen.tap("New Game")
-        try powerBakery(screen, title: "Plane Tree District", bakery: "Bakery 3")
-        keep(try screen.wait("first bread order in English", for: 6) { (1...5).contains($0.breadProgress ?? 0) },
-             as: "en-01-cinar")
-    }
-
-    @MainActor
-    func testPreparedMarket() throws {
-        let screen = try prepared()
-        try selectFeeder("B", for: "Fırın 4", on: screen)
-        try selectFeeder("A", for: "Tramvay 3", on: screen)
-        keep(try screen.waitFor("Öngörü 9/9 güç beslenir", exact: false), as: "tr-02-market")
-        try english(screen)
-        keep(try screen.waitFor("Forecast 9/9 power supplied", exact: false), as: "en-02-market")
-        try screen.tap("Settings")
-        try screen.tap("Large text Off", exact: false)
-        try screen.tap("Close", in: 0.7...1)
-        let large = try screen.waitFor("Apply and start", in: 0.72...0.97)
-        let heading = try XCTUnwrap(large.find("Feeder plan"))
-        let confirm = try XCTUnwrap(large.find("Apply and start"))
-        XCTAssertLessThan(heading.bounds.maxY, 0.94, "The heading must sit below the upper safe area.")
-        XCTAssertGreaterThan(confirm.bounds.minY, 0.035, "The confirmation must sit above the home indicator.")
-        keep(large, as: "en-large-feeder-plan")
-        try screen.tap("Cancel", from: large, in: 0.72...0.97)
-        keep(try screen.waitFor("Market Square", in: 0...0.28), as: "en-large-return")
-    }
-
-    @MainActor
-    func testPreparedHarbor() throws {
-        let screen = try prepared()
-        keep(try screen.waitFor("Son Feribot"), as: "tr-03-pier")
-        try english(screen)
-        let frame = try screen.waitFor("Last Ferry")
-        XCTAssertNotNil(frame.find("Apply and start", in: 0.72...0.97))
-        keep(frame, as: "en-03-pier")
-    }
-
-    @MainActor
-    func testPreparedIndustry() throws {
-        let screen = try prepared()
-        keep(try screen.waitFor("Vardiya Panosu"), as: "tr-04-industry")
-        try english(screen)
-        let frame = try screen.waitFor("Shift Board")
-        XCTAssertNotNil(frame.find("Apply and start", in: 0.72...0.97))
-        keep(frame, as: "en-04-industry")
-    }
-
-    @MainActor
-    private func launch(_ language: String) throws -> GameScreen {
-        let screen = GameScreen(app: XCUIApplication())
-        screen.app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "tr" ? "tr_TR" : "en_US"]
-        screen.app.launch()
-        // A fresh installation may still show the engine splash after XCTest reports the process idle.
-        _ = try screen.wait("Son Sigorta main menu after launching", for: 90) {
-            $0.find("Yeni Oyun") != nil || $0.find("New Game") != nil
-        }
-        return screen
-    }
-
-    @MainActor
-    private func powerBakery(_ screen: GameScreen, title: String, bakery: String) throws {
-        _ = try screen.waitFor(title, in: 0...0.25)
-        try screen.tap(bakery, in: 0.5...0.93, exact: false)
-    }
-
-    @MainActor
-    private func prepared() throws -> GameScreen {
-        let screen = try launch("tr")
-        try screen.tap("Devam Et")
-        return screen
-    }
-
-    @MainActor
-    private func english(_ screen: GameScreen) throws {
-        try screen.tap("Ayarlar")
-        try screen.tap("English")
-        try screen.tap("Close", in: 0.7...1)
-    }
-
-    @MainActor
-    private func selectFeeder(_ feeder: String, for building: String, on screen: GameScreen) throws {
-        let frame = try screen.waitFor(building, in: 0.43...0.94)
-        let title = try XCTUnwrap(frame.find(building, in: 0.43...0.94))
-        // The label and both feeder controls share one card. Use the closest
-        // matching button to the exact card title, excluding the demand summary.
-        let candidates = frame.words.filter { word in
-            Frame.key(word.text) == Frame.key(feeder) && word.x > 0.6 && abs(word.y - title.y) < 0.045
-        }
-        let button = try XCTUnwrap(candidates.min { abs($0.y - title.y) < abs($1.y - title.y) },
-                                   "Missing feeder \(feeder) on the \(building) card")
-        screen.tap(x: button.x, y: button.y)
+        XCTAssertNotNil(frame.find(item, in: 0.10...0.46, exact: false))
+        keep(frame, as: "\(language)-shop")
+        screen.app.terminate()
     }
 
     @MainActor

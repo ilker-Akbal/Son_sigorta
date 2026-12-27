@@ -1,6 +1,11 @@
 import Foundation
 import StoreKit
 
+#if SON_IOS_ADS
+@_silgen_name("son_ads_purchasing")
+private func setPurchaseOverlay(_ enabled: Int32) -> Int32
+#endif
+
 // Godot calls from its game thread. Only this small mailbox crosses the boundary.
 private final class Mailbox: @unchecked Sendable {
     static let shared = Mailbox()
@@ -39,6 +44,14 @@ private final class StoreBridge {
     private var catalogRequest = 0
 
     func run(_ command: String, _ args: [String: Any]) async {
+        #if SON_IOS_ADS
+        let usesOverlay = command == "buy" || command == "restore"
+        if usesOverlay && setPurchaseOverlay(1) == 0 {
+            status("unavailable", args["intent"] as? String)
+            return
+        }
+        defer { if usesOverlay { _ = setPurchaseOverlay(0) } }
+        #endif
         switch command {
         case "start":
             guard let catalogue = args["kinds"] as? [String: String] else { return }
@@ -51,14 +64,6 @@ private final class StoreBridge {
             Mailbox.shared.send(["event": "ready", "market": "ios", "checkout": Self.checkoutEnabled && AppStore.canMakePayments])
             for await result in Transaction.unfinished { _ = deliver(result) }
             await entitlements(reconcile: false)
-            // A refund can occur while the process is stopped. A missing/offline result
-            // alone is insufficient to withdraw a cached theme.
-            for (sku, kind) in kinds where kind == "non_consumable" {
-                if let result = await Transaction.latest(for: sku),
-                   case .verified(let tx) = result, tx.revocationDate != nil {
-                    _ = deliver(result, restored: true)
-                }
-            }
         case "catalog":
             catalogRequest += 1
             let request = catalogRequest
@@ -150,6 +155,14 @@ private final class StoreBridge {
             guard case .verified(let tx) = result else { verified = false; continue }
             guard kinds[tx.productID] == "non_consumable" else { continue }
             if deliver(result, restored: true), tx.revocationDate == nil { active.append(String(tx.id)) }
+        }
+        // A refund can occur while stopped. Missing entitlements are not proof of
+        // revocation. Send only a verified StoreKit transaction with its date.
+        for (sku, kind) in kinds where kind == "non_consumable" {
+            if let result = await Transaction.latest(for: sku),
+               case .verified(let tx) = result, tx.revocationDate != nil {
+                _ = deliver(result, restored: true)
+            }
         }
         if reconcile && verified { Mailbox.shared.send(["event": "ownership", "ids": active]) }
         if !verified { status("failed") }

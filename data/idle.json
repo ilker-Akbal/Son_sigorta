@@ -1,6 +1,6 @@
 {
-  "schema_version": 31,
-  "candidate": "2026-12-27-v3.1",
+  "schema_version": 32,
+  "candidate": "2026-12-27-v3.2",
   "note": "Building and district IDs match the local game. All money fields are decimal strings.",
   "parameters": {
     "connection_base": 100,
@@ -215,9 +215,15 @@
       3280,
       4592
     ],
-    "global_first_price": 20097,
+    "v31_global_first_price": 20097,
     "automatic_income_per_point": 3,
-    "max_cadence": 4
+    "max_cadence": 4,
+    "global_prices": [
+      12,
+      90,
+      700,
+      5000
+    ]
   },
   "production": {
     "duration_per_mille": [
@@ -227,6 +233,42 @@
       250
     ],
     "minimum_ms": 1000
+  },
+  "monument_costs": {
+    "cinar": "20000000000",
+    "market": "15000000000000",
+    "pier": "11000000000000000",
+    "industry": "8000000000000000000"
+  },
+  "ads": {
+    "offers": {
+      "first_eligible_active_seconds": 120,
+      "spawn_interval_active_seconds": [
+        120,
+        180
+      ],
+      "visibility_active_seconds": 45,
+      "global_min_seconds_between_rewarded": 60,
+      "cash_cooldown_active_seconds": 600
+    },
+    "interstitial": {
+      "first_eligible_active_seconds": 300,
+      "min_active_seconds_between": 240,
+      "min_seconds_after_rewarded": 120
+    },
+    "income_reward": {
+      "multiplier": 2,
+      "active_seconds": 300
+    },
+    "production_reward": {
+      "multiplier": 2,
+      "active_seconds": 300
+    },
+    "cash_reward": {
+      "wallet_numerator": 1,
+      "wallet_denominator": 10,
+      "cap_permanent_production_seconds": 180
+    }
   },
   "buildings": [
     {
