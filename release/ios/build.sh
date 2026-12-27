@@ -3,8 +3,8 @@ set -euo pipefail
 
 mode="${1:-}"
 case "$mode" in
-    simulator|simulator-build|device-archive|archive|testflight) ;;
-    *) printf 'Usage: bash release/ios/build.sh simulator|simulator-build|device-archive|archive|testflight\n' >&2; exit 2 ;;
+    simulator|simulator-build|device-archive|archive|testflight|app-store) ;;
+    *) printf 'Usage: bash release/ios/build.sh simulator|simulator-build|device-archive|archive|testflight|app-store\n' >&2; exit 2 ;;
 esac
 [[ "$(uname -s)" == Darwin ]] || { printf 'macOS and Xcode are required.\n' >&2; exit 2; }
 
@@ -16,6 +16,9 @@ output="$root/build/idle-v3-2/ios"
 stage="$(mktemp -d "${TMPDIR:-/tmp}/sons-idle.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 
+if [[ "$mode" == app-store ]]; then
+    : "${SON_SIGORTA_IOS_BUILD:?Choose an unused App Store Connect build number}"
+fi
 build_number="${SON_SIGORTA_IOS_BUILD:-5}"
 [[ "$build_number" =~ ^[1-9][0-9]{0,3}$ ]] || { printf 'Expected an iOS build number from 1 through 9999.\n' >&2; exit 2; }
 
@@ -29,9 +32,9 @@ case "$mode" in
         options="${SON_SIGORTA_EXPORT_OPTIONS_PLIST:?Set the absolute path to the Son Sigorta ExportOptions.plist}"
         plutil -lint "$options"
         ;;
-    testflight)
+    testflight|app-store)
         set +x
-        [[ "$team" == "4WNJT722WH" ]] || { printf 'TestFlight requires the Ilker Akbal team 4WNJT722WH.\n' >&2; exit 2; }
+        [[ "$team" == "4WNJT722WH" ]] || { printf 'Distribution requires the Ilker Akbal team 4WNJT722WH.\n' >&2; exit 2; }
         : "${SON_SIGORTA_ASC_KEY_ID:?Missing App Store Connect Key ID}"
         : "${SON_SIGORTA_ASC_ISSUER_ID:?Missing App Store Connect Issuer ID}"
         : "${SON_SIGORTA_ASC_KEY_PATH:?Missing path to the App Store Connect private key}"
@@ -56,7 +59,7 @@ for line in sys.stdin:
 }
 
 run_xcodebuild() {
-    if [[ "$mode" == testflight ]]; then
+    if [[ "$mode" == testflight || "$mode" == app-store ]]; then
         # Xcode echoes its invocation. Keep API identifiers and key paths out of logs.
         xcodebuild "$@" 2>&1 | redact_apple
     else
@@ -82,7 +85,7 @@ if [[ "$sdk" == iphonesimulator && -n "${SON_SIGORTA_BUILT_SIM_STOREKIT:-}" ]]; 
     cp "$SON_SIGORTA_BUILT_SIM_STOREKIT/libSonStoreKit.a" "$SON_SIGORTA_BUILT_SIM_STOREKIT/SonStoreKit.gdip" "$plugin/"
 else
     store_mode=default
-    if [[ "$mode" == testflight || "$mode" == device-archive || "$mode" == archive ]]; then
+    if [[ "$mode" == testflight || "$mode" == app-store || "$mode" == device-archive || "$mode" == archive ]]; then
         store_mode=testflight
     fi
     python3 "$root/release/ios/storekit/build.py" "$plugin" "$sdk" "$store_mode"
@@ -132,7 +135,7 @@ link_settings=(LD_GENERATE_MAP_FILE=YES "LD_MAP_FILE_PATH=$link_map")
 # The static SDK slices must match the Xcode destination. Preserve the Godot
 # linker flags, including its own native plugin and Swift compatibility flags.
 ads_flags='$(inherited) -ObjC -F"$(PROJECT_DIR)/AdSDK" "$(PROJECT_DIR)/AdSDK/AdsBridge.o" -framework GoogleMobileAds -framework UserMessagingPlatform -lsqlite3 -lz'
-for framework in AdSupport AudioToolbox AVFoundation CFNetwork CoreGraphics CoreMedia CoreTelephony CoreVideo Foundation JavaScriptCore MediaPlayer MessageUI MobileCoreServices Network QuartzCore SafariServices Security StoreKit SystemConfiguration UIKit WebKit; do
+for framework in AdSupport AppTrackingTransparency AudioToolbox AVFoundation CFNetwork CoreGraphics CoreMedia CoreTelephony CoreVideo Foundation JavaScriptCore MediaPlayer MessageUI MobileCoreServices Network QuartzCore SafariServices Security StoreKit SystemConfiguration UIKit WebKit; do
     ads_flags="$ads_flags -framework $framework"
 done
 link_settings+=("OTHER_LDFLAGS=$ads_flags")
@@ -156,7 +159,7 @@ else
     archive_settings=("DEVELOPMENT_TEAM=$team")
     case "$mode" in
         device-archive) archive_settings+=(CODE_SIGNING_ALLOWED=NO) ;;
-        testflight)
+        testflight|app-store)
             # Carry the app's provisioned identity and entitlements into export.
             archive_settings+=(CODE_SIGN_STYLE=Manual CODE_SIGNING_ALLOWED=YES
                 "CODE_SIGN_IDENTITY=Apple Distribution" "PROVISIONING_PROFILE_SPECIFIER=$SON_SIGORTA_PROFILE_UUID")
@@ -177,7 +180,7 @@ plist_value() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist"; }
 test -z "$(plist_value UIDeviceFamily:1 2>/dev/null || true)"
 plutil -lint "$app/PrivacyInfo.xcprivacy"
 [[ "$(plist_value GADApplicationIdentifier)" == 'ca-app-pub-6107626869594815~5321381801' ]]
-if [[ "$mode" == archive ]]; then
+if [[ "$mode" == archive || "$mode" == app-store ]]; then
     [[ "$(plist_value SonAdChannel)" == production ]]
 else
     [[ "$(plist_value SonAdChannel)" == google-test ]]
@@ -224,11 +227,11 @@ case "$mode" in
         xcodebuild -exportArchive -archivePath "$archive" -exportPath "$xcode_dir/export" -exportOptionsPlist "$options"
         find "$xcode_dir/export" -name '*.ipa' -exec shasum -a 256 {} \;
         ;;
-    testflight)
+    testflight|app-store)
         codesign --verify --deep --strict "$app"
         codesign -dv --verbose=4 "$app" 2>&1 | grep -Fxq "TeamIdentifier=$team"
         printf '%s\n' 'Verified provisioned Son Sigorta archive signature.'
-        options="$stage/TestFlight.plist"
+        options="$stage/Distribution.plist"
         python3 - "$options" "$team" "$SON_SIGORTA_PROFILE_UUID" <<'PYOPTIONS'
 import plistlib
 import sys
@@ -250,10 +253,10 @@ PYOPTIONS
         grep -Fxq "TeamIdentifier=$team" "$stage/signature.txt"
         grep -Eq '^Authority=(Apple Distribution|iPhone Distribution):' "$stage/signature.txt"
         security cms -D -i "$signed/embedded.mobileprovision" > "$stage/profile.plist"
-        python3 - "$signed" "$stage/profile.plist" "$team" "$build_number" <<'PY'
+        python3 - "$signed" "$stage/profile.plist" "$team" "$build_number" "$(plist_value SonAdChannel)" <<'PY'
 import plistlib, sys
 from pathlib import Path
-app, profile, team, number = sys.argv[1:]
+app, profile, team, number, ad_channel = sys.argv[1:]
 info = plistlib.loads((Path(app) / "Info.plist").read_bytes())
 provision = plistlib.loads(Path(profile).read_bytes())
 entitlements = provision["Entitlements"]
@@ -267,9 +270,9 @@ if (info["CFBundleIdentifier"] != "com.sonsigorta.game" or info["CFBundleVersion
         or provision["TeamIdentifier"] != [team] or provision.get("ProvisionedDevices")
         or provision.get("ProvisionsAllDevices") or entitlements.get("get-task-allow", False)
         or entitlements["application-identifier"] != team + ".com.sonsigorta.game"
-        or not entitlements.get("beta-reports-active")):
+        or not entitlements.get("beta-reports-active") or info.get("SonAdChannel") != ad_channel):
     raise SystemExit("Unexpected team, version, identity or distribution profile.")
-print("Verified Apple Distribution signature and TestFlight profile for Son Sigorta 1.0.0 (" + number + ").")
+print("Verified Apple Distribution signature and App Store profile for Son Sigorta 1.0.0 (" + number + "), ads: " + ad_channel + ".")
 PY
         export API_PRIVATE_KEYS_DIR="$stage/private_keys"
         mkdir -m 700 "$API_PRIVATE_KEYS_DIR"

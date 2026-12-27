@@ -13,6 +13,7 @@ on:
           - device-archive
           - apple-status
           - testflight
+          - app-store
           - owner-access
           - review-remove-ads
           - metadata-plan
@@ -34,9 +35,9 @@ on:
           - pro-max-previews
         default: both
       build_number:
-        description: iOS device CFBundleVersion
+        description: Unused iOS device CFBundleVersion (checked before upload)
         type: string
-        default: '5'
+        default: '6'
       capture_run:
         description: Reviewed simulator run ID for optional screenshot operations
         type: string
@@ -75,7 +76,7 @@ jobs:
           fi
 
   store-metadata:
-    if: contains(fromJSON('["review-remove-ads","metadata-plan","metadata-apply"]'), inputs.operation) && github.actor == 'ilker-Akbal' && github.ref == 'refs/heads/feat/idle-rework'
+    if: contains(fromJSON('["review-remove-ads","metadata-plan","metadata-apply"]'), inputs.operation) && github.actor == 'ilker-Akbal' && contains(fromJSON('["refs/heads/feat/idle-rework","refs/heads/release/idle-store-146"]'), github.ref)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -96,11 +97,12 @@ jobs:
           CAPTURE_SHA256: ${{ inputs.capture_sha256 }}
           GH_TOKEN: ${{ github.token }}
           CAPTURE_RUN: ${{ inputs.capture_run }}
+          CAPTURE_BRANCH: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           [[ "$CAPTURE_RUN" =~ ^[1-9][0-9]+$ ]]
-          capture_sha="$(gh run view "$CAPTURE_RUN" --json event,headSha,headBranch,conclusion,workflowName | jq -er \
-            'select(.event=="workflow_dispatch" and .headBranch=="feat/idle-rework" and .conclusion=="success" and .workflowName=="Son Sigorta iPhone acceptance") | .headSha')"
+          capture_sha="$(gh run view "$CAPTURE_RUN" --json event,headSha,headBranch,conclusion,workflowName | jq -er --arg branch "$CAPTURE_BRANCH" \
+            'select(.event=="workflow_dispatch" and .headBranch==$branch and .conclusion=="success" and .workflowName=="Son Sigorta iPhone acceptance") | .headSha')"
           [[ "$capture_sha" =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$capture_sha" "$GITHUB_SHA"
           git diff --quiet "$capture_sha" "$GITHUB_SHA" -- ui sim data art addons project.godot export_presets.cfg release/ios/ads release/ios/storekit release/ios/build.sh
@@ -251,13 +253,13 @@ jobs:
           retention-days: 30
 
   device:
-    name: ${{ inputs.operation == 'testflight' && 'Upload to Son Sigorta TestFlight' || 'Verify iPhone device archive' }}
-    if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'device-archive' || (inputs.operation == 'testflight' && github.actor == 'ilker-Akbal' && github.ref == 'refs/heads/feat/idle-rework'))
+    name: ${{ inputs.operation == 'app-store' && 'Upload Son Sigorta production build' || inputs.operation == 'testflight' && 'Upload to Son Sigorta TestFlight' || 'Verify iPhone device archive' }}
+    if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'device-archive' || (inputs.operation == 'testflight' && github.actor == 'ilker-Akbal' && contains(fromJSON('["refs/heads/feat/idle-rework","refs/heads/release/idle-store-146"]'), github.ref)) || (inputs.operation == 'app-store' && github.actor == 'ilker-Akbal' && github.ref == 'refs/heads/release/idle-store-146'))
     runs-on: ${{ inputs.mac_host == 'intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 35
     env:
       SON_SIGORTA_APPLE_TEAM_ID: ${{ vars.SON_SIGORTA_APPLE_TEAM_ID }}
-      SON_SIGORTA_IOS_BUILD: ${{ inputs.build_number || '5' }}
+      SON_SIGORTA_IOS_BUILD: ${{ inputs.build_number || '6' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -279,7 +281,7 @@ jobs:
       - name: Verify the release catalogue before device packaging
         run: python3 -B release/iap_catalog.py
       - name: Archive for an iPhone device
-        if: inputs.operation != 'testflight'
+        if: inputs.operation == 'device-archive'
         run: |
           export SON_SIGORTA_GODOT="$RUNNER_TEMP/son-sigorta-ios/tools/Godot.app/Contents/MacOS/Godot"
           set -o pipefail
@@ -287,7 +289,7 @@ jobs:
           result="$(tail -n 1 "$RUNNER_TEMP/son-device.log")"
           ditto -c -k --keepParent "$result/SonSigorta.xcarchive" "$RUNNER_TEMP/SonSigorta-device-unsigned.zip"
       - name: Retain unsigned device archive
-        if: inputs.operation != 'testflight'
+        if: inputs.operation == 'device-archive'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: son-sigorta-device-unsigned-${{ github.run_id }}
@@ -295,8 +297,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Sign with the Son Sigorta team and upload to App Store Connect
-        if: github.event_name == 'workflow_dispatch' && inputs.operation == 'testflight'
+        if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'testflight' || inputs.operation == 'app-store')
         env:
+          SIGNED_OPERATION: ${{ inputs.operation }}
           SON_SIGORTA_DISTRIBUTION_KEY: ${{ secrets.SON_SIGORTA_DISTRIBUTION_KEY }}
           SON_SIGORTA_ASC_KEY_ID: ${{ secrets.SON_SIGORTA_ASC_KEY_ID }}
           SON_SIGORTA_ASC_ISSUER_ID: ${{ secrets.SON_SIGORTA_ASC_ISSUER_ID }}
@@ -315,5 +318,21 @@ jobs:
           export SON_SIGORTA_SIGNING_DIR="$(mktemp -d "$RUNNER_TEMP/sons-signing.XXXXXXXX")"
           setup_distribution_identity
           export SON_SIGORTA_GODOT="$RUNNER_TEMP/son-sigorta-ios/tools/Godot.app/Contents/MacOS/Godot"
-          bash release/ios/build.sh testflight
+          bash release/ios/build.sh "$SIGNED_OPERATION" | tee "$RUNNER_TEMP/son-signed.log"
+          result="$(tail -n 1 "$RUNNER_TEMP/son-signed.log")"
+          if [[ "$SIGNED_OPERATION" == app-store ]]; then
+            mkdir -p "$RUNNER_TEMP/son-production"
+            cp "$result/export/SonSigorta.ipa" "$RUNNER_TEMP/son-production/SonSigorta.ipa"
+            printf 'Commit %s\nBundle com.sonsigorta.game\nVersion 1.0.0 (%s)\nAd channel production\n' \
+              "$GITHUB_SHA" "$SON_SIGORTA_IOS_BUILD" > "$RUNNER_TEMP/son-production/BUILD.txt"
+            (cd "$RUNNER_TEMP/son-production" && shasum -a 256 SonSigorta.ipa > SHA256SUMS.txt)
+          fi
           node release/ios/apple_status.mjs processing
+      - name: Retain the signed production IPA and provenance
+        if: inputs.operation == 'app-store'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: son-sigorta-app-store-${{ github.run_id }}
+          path: ${{ runner.temp }}/son-production/
+          if-no-files-found: error
+          retention-days: 14

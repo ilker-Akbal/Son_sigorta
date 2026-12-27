@@ -298,8 +298,10 @@ play_phone() {
         fi
         pngs "$label" "$method" "$width" "$height" "$results" "$language-away" "$language-offer" "$language-upgrade" "$language-shop"
         pngs "$label" "$method" "$width" "$height" "$captures/$language" "$language-cinar" "$language-plans"
-        if grep -Fq "Localized Remove Ads price visible" "$evidence/$label-$method.log"; then
-            pngs "$label" "$method" "$width" "$height" "$output/products/$label/$language" "$language-shop"
+        if grep -Fq "All six localized products captured without purchasing" "$evidence/$label-$method.log"; then
+            pngs "$label" "$method" "$width" "$height" "$output/products/$label/$language" "$language-shop" \
+                "$language-iap-remove-ads" "$language-iap-cash250" "$language-iap-cash750" \
+                "$language-iap-cash2000" "$language-iap-theme-copper" "$language-iap-theme-night"
         fi
     done
     if [[ -e "$trace_file" ]]; then
@@ -350,6 +352,9 @@ game() {
     done < "$devices"
     if [[ -d "$store" ]]; then
         (cd "$store" && find . -name '*.png' -exec shasum -a 256 {} + | sort -k 2 > SHA256SUMS.txt)
+    fi
+    if [[ -d "$output/products" ]]; then
+        (cd "$output/products" && find . -name '*.png' -exec shasum -a 256 {} + | sort -k 2 > SHA256SUMS.txt)
     fi
     [[ "$reward_failure" == false ]] || return 1
     if [[ "${QA_DEVICE:-}" == pro-max-previews ]]; then

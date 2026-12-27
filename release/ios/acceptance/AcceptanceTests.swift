@@ -33,7 +33,23 @@ private struct Frame {
 private struct GameScreen {
     let app: XCUIApplication
 
+    func dismissTrackingIfPresent() {
+        // Exercise Apple's declined-permission path through the real system UI.
+        // Do not accept tracking, dismiss a UMP form, or interact with ad content.
+        let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        guard alert.exists else { return }
+        for label in ["Ask App Not to Track", "Uygulamadan Beni Takip Etmemesini İste"] {
+            let decline = alert.buttons[label]
+            if decline.exists {
+                decline.tap()
+                print("Declined the native ATT request")
+                return
+            }
+        }
+    }
+
     func read() throws -> Frame {
+        dismissTrackingIfPresent()
         let screenshot = XCUIScreen.main.screenshot()
         let image = try XCTUnwrap(screenshot.image.cgImage)
         let ocr = VNRecognizeTextRequest()
@@ -78,7 +94,14 @@ private struct GameScreen {
     }
 
     func tap(x: CGFloat, y: CGFloat) {
+        dismissTrackingIfPresent()
         app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+    }
+
+    func scrollShopUp() {
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.74))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.51))
+        start.press(forDuration: 0.15, thenDragTo: end)
     }
 }
 
@@ -221,20 +244,46 @@ final class AcceptanceTests: XCTestCase {
         }
         try screen.tap(item, from: options, in: 0.20...0.50, exact: false)
         settle(2)
-        let shop = try screen.waitFor(english ? "Restore purchases" : "geri yükle", in: 0.55...0.97, exact: false)
-        let deadline = Date(timeIntervalSinceNow: 18)
-        var frame = shop
-        while Date() < deadline {
-            if let button = frame.find(english ? "Buy" : "Satın al", in: 0.2...0.54, exact: false),
-               button.text.contains(where: { $0.isNumber }) {
-                print("Localized Remove Ads price visible", button.text)
-                break
+        let restore = english ? "Restore purchases" : "geri yükle"
+        _ = try screen.waitFor(restore, in: 0.55...0.97, exact: false)
+        let products: [(key: String, title: String)] = [
+            ("remove-ads", item),
+            ("cash250", english ? "250 Credits" : "250 Kasa Parası"),
+            ("cash750", english ? "750 Credits" : "750 Kasa Parası"),
+            ("cash2000", english ? "2000 Credits" : "2000 Kasa Parası"),
+            ("theme-copper", english ? "Copper Grid Theme" : "Bakır Hat Teması"),
+            ("theme-night", english ? "Night Grid Theme" : "Gece Hat Teması")
+        ]
+        func pricedCard(_ frame: Frame, title: String) -> Bool {
+            guard let name = frame.find(title, in: 0.12...0.75, exact: false),
+                  frame.find(restore, in: 0.55...0.97, exact: false) != nil else { return false }
+            // A price must belong to this card, above the next product title
+            // and the fixed footer. A clipped title alone is not evidence.
+            let nextTitle = products.compactMap { frame.find($0.title, exact: false) }
+                .map(\.y).filter { $0 > name.y }.min() ?? 0.84
+            let bottom = min(nextTitle, 0.84)
+            guard name.y < bottom else { return false }
+            return frame.words.contains {
+                $0.y > name.y && $0.y < bottom &&
+                Frame.key($0.text).contains(Frame.key(english ? "Buy" : "Satın al")) &&
+                $0.text.contains(where: { $0.isNumber })
             }
-            settle(0.5)
-            frame = try screen.read()
         }
-        XCTAssertNotNil(frame.find(item, in: 0.10...0.46, exact: false))
+        var frame = try screen.wait("Localized Remove Ads price", for: 45) { pricedCard($0, title: item) }
+        print("Localized Remove Ads price visible")
         keep(frame, as: "\(language)-shop")
+        for product in products {
+            var gestures = 0
+            while !pricedCard(frame, title: product.title) && gestures < 7 {
+                screen.scrollShopUp()
+                settle(1)
+                frame = try screen.read()
+                gestures += 1
+            }
+            XCTAssertTrue(pricedCard(frame, title: product.title), "Product and localized price missing: \(product.key)")
+            keep(frame, as: "\(language)-iap-\(product.key)")
+        }
+        print("All six localized products captured without purchasing")
         screen.app.terminate()
     }
 
