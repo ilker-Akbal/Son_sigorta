@@ -109,7 +109,9 @@ jobs:
           git diff --quiet "$capture_sha" "$GITHUB_SHA" -- ui sim data art addons project.godot export_presets.cfg release/ios/ads release/ios/storekit release/ios/build.sh
           [[ "$CAPTURE_SHA256" =~ ^[0-9A-Fa-f]{64}$ ]]
           if [[ "$OPERATION" == review-remove-ads || "$OPERATION" == review-iap-images ]]; then
-            gh run download "$CAPTURE_RUN" -p "son-sigorta-iap-review-$CAPTURE_RUN-*" -D "$RUNNER_TEMP/iap-approval"
+            capture_attempt="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CAPTURE_RUN" --jq '.run_attempt')"
+            [[ "$capture_attempt" =~ ^[1-9][0-9]*$ ]]
+            gh run download "$CAPTURE_RUN" -n "son-sigorta-iap-review-$CAPTURE_RUN-$capture_attempt" -D "$RUNNER_TEMP/iap-approval"
           else
             gh run download "$CAPTURE_RUN" -n "son-sigorta-app-store-iphone-$CAPTURE_RUN" -D "$RUNNER_TEMP/listing"
             echo "SON_SIGORTA_LISTING_SCREENSHOTS=$RUNNER_TEMP/listing" >> "$GITHUB_ENV"
