@@ -163,38 +163,48 @@ final class AcceptanceTests: XCTestCase {
         let plans = english ? "Plans" : "Planlar"
         let locate = english ? "Locate" : "Haritada bul"
         let heading = english ? "Permanent plans" : "Kalıcı planlar"
+        let offline = english ? "While you were away" : "Sen yokken"
+        func visibleMap(_ frame: Frame) -> Bool {
+            // Vision also sees the dimmed, inactive buttons under a modal.
+            frame.find(next, exact: false) == nil && frame.find(offline, exact: false) == nil &&
+            frame.find(heading, exact: false) == nil && frame.find(plans, in: 0...0.15, exact: false) != nil &&
+            frame.find(locate, in: 0.50...0.98, exact: false) != nil
+        }
         _ = try screen.waitFor(next, exact: false)
         settle(8)
         let away = try screen.waitFor(next, exact: false)
         keep(away, as: "\(language)-away")
         try screen.tap(next, from: away, exact: false)
-        settle()
-        let city = try screen.waitFor(locate, in: 0.50...0.98, exact: false)
+        settle(2)
+        let city = try screen.wait("City without offline sheet", for: 55, until: visibleMap)
         keep(city, as: "\(language)-offer")
         try screen.tap(locate, from: city, in: 0.50...0.98, exact: false)
         settle()
-        let panel = try screen.waitFor(plans, in: 0...0.2, exact: false)
+        let panel = try screen.wait("Open upgrade panel", for: 55) {
+            $0.find(plans, in: 0...0.15, exact: false) != nil &&
+            $0.find(locate, in: 0.50...0.98, exact: false) == nil
+        }
         keep(panel, as: "\(language)-upgrade")
         // Use the same saved city and no-fill layout for the store screenshots.
         screen.app.terminate()
         settle(2)
         screen = try launch(language, listing: true)
-        if let back = try screen.read().find(next, exact: false) {
-            screen.tap(x: back.x, y: back.y)
+        let initial = try screen.wait("City or offline choices", for: 55) {
+            visibleMap($0) || $0.find(next, exact: false) != nil
         }
-        settle()
-        let map = try screen.waitFor(locate, in: 0.50...0.98, exact: false)
+        if let back = initial.find(next, exact: false) {
+            screen.tap(x: back.x, y: back.y)
+            settle(3)
+        }
+        let map = try screen.wait("Unobstructed city capture", for: 55, until: visibleMap)
         keep(map, as: "\(language)-cinar")
         try screen.tap(plans, from: map, in: 0...0.2, exact: false)
         let listing = try screen.waitFor(heading, exact: false)
         keep(listing, as: "\(language)-plans")
         let title = try XCTUnwrap(listing.find(heading, exact: false))
         screen.tap(x: 0.886, y: title.y)
-        let board = try screen.wait("Back on city after closing plans", for: 45) {
-            $0.find(plans, in: 0...0.15) != nil && $0.find(heading, exact: false) == nil &&
-            $0.find(locate, in: 0.5...0.99, exact: false) != nil
-        }
-        let tab = try XCTUnwrap(board.find(plans, in: 0...0.15))
+        let board = try screen.wait("Back on city after closing plans", for: 55, until: visibleMap)
+        let tab = try XCTUnwrap(board.find(plans, in: 0...0.15, exact: false))
         let item = english ? "Remove Ads" : "Reklamları Kaldır"
         let settings = english ? "Settings" : "Ayarlar"
         screen.tap(x: 0.93, y: tab.y)
@@ -202,8 +212,7 @@ final class AcceptanceTests: XCTestCase {
         // Retry a lost tap only if the same unobstructed map is still present.
         let afterGear = try screen.read()
         if afterGear.find(item, exact: false) == nil && afterGear.find(settings, exact: false) == nil &&
-            afterGear.find(locate, in: 0.5...0.99, exact: false) != nil &&
-            afterGear.find(plans, in: 0...0.15) != nil && afterGear.find(heading, exact: false) == nil {
+            visibleMap(afterGear) {
             screen.tap(x: 0.93, y: tab.y)
             settle(2)
         }
