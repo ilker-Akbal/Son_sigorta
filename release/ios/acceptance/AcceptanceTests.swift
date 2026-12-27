@@ -30,12 +30,57 @@ private struct Frame {
 }
 
 @MainActor
+private final class PrivacyProof {
+    var declinedUMP = false
+}
+
+@MainActor
 private struct GameScreen {
     let app: XCUIApplication
+    private let privacy = PrivacyProof()
+
+    init(app: XCUIApplication) { self.app = app }
+
+    func declineConsentIfPresent() {
+        // The published UMP message is a large web view with both refusal and
+        // preference controls. Never tap an ad, hide the form, or seed consent.
+        for form in app.webViews.allElementsBoundByIndex where form.frame.height > app.frame.height * 0.5 {
+            let buttons = form.buttons.allElementsBoundByIndex
+            let refusal = buttons.first { ["do not consent", "izin verme"].contains(Frame.key($0.label)) }
+            let preferences = buttons.first { ["manage options", "secenekleri yonet"].contains(Frame.key($0.label)) }
+            guard let refusal, preferences != nil, refusal.isHittable else { continue }
+            XCTContext.runActivity(named: "Decline the visible UMP consent form") { activity in
+                let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                attachment.name = "ump-consent-before-refusal"
+                attachment.lifetime = .keepAlways
+                activity.add(attachment)
+            }
+            refusal.tap()
+            let deadline = Date(timeIntervalSinceNow: 8)
+            while form.exists && refusal.isHittable && Date() < deadline {
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
+            }
+            guard !form.exists || !refusal.isHittable else { return }
+            privacy.declinedUMP = true
+            print("Declined the native UMP consent form")
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
+            return
+        }
+    }
+
+    func requirePublishedConsent() throws {
+        let deadline = Date(timeIntervalSinceNow: 60)
+        while !privacy.declinedUMP && Date() < deadline {
+            declineConsentIfPresent()
+            if !privacy.declinedUMP { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5)) }
+        }
+        _ = try XCTUnwrap(privacy.declinedUMP ? true : nil,
+            "Published UMP form was not observed and declined; native consent flags alone do not verify the form.")
+    }
 
     func dismissTrackingIfPresent() {
         // Exercise Apple's declined-permission path through the real system UI.
-        // Do not accept tracking, dismiss a UMP form, or interact with ad content.
+        // Do not accept tracking or interact with ad content.
         let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
         guard alert.exists else { return }
         for label in ["Ask App Not to Track", "Uygulamadan Beni Takip Etmemesini İste"] {
@@ -50,6 +95,7 @@ private struct GameScreen {
 
     func read() throws -> Frame {
         dismissTrackingIfPresent()
+        declineConsentIfPresent()
         let screenshot = XCUIScreen.main.screenshot()
         let image = try XCTUnwrap(screenshot.image.cgImage)
         let ocr = VNRecognizeTextRequest()
@@ -95,6 +141,7 @@ private struct GameScreen {
 
     func tap(x: CGFloat, y: CGFloat) {
         dismissTrackingIfPresent()
+        declineConsentIfPresent()
         app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
     }
 
@@ -132,6 +179,7 @@ final class AcceptanceTests: XCTestCase {
     @MainActor
     func testFreshIdle() throws {
         let screen = try launch("tr")
+        try screen.requirePublishedConsent()
         settle(3)
         let first = try screen.waitFor("elektriği", in: 0.55...0.98, exact: false)
         keep(first, as: "fresh-tr")
