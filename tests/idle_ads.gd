@@ -330,3 +330,7 @@ func _transitions(path: String) -> void:
 	bridge.send("closed")
 	ads.poll(now)
 	_expect(game.state.ads.income_ms == 300000 and grants == ["income"], "Opt-in callback remains required")
+	game.state.shop.receipts[receipt].revoked = true
+	game.state.shop.receipts[receipt].present = false
+	ads.sync_banner()
+	_expect(bridge.banner and heights == [150, 0, 150], "Refund restores geometry even with cached native view")

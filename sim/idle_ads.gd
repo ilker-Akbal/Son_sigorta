@@ -20,6 +20,7 @@ var _placement := ""
 var _retry := {}
 var _banner := false
 var _height := 0
+var _reserved := false
 var banner_bottom := 0
 var _retry_at := 0
 var rules: Dictionary
@@ -49,9 +50,14 @@ func sync_banner() -> void:
 	if _banner != wanted:
 		_banner = wanted
 		bridge.set_banner(wanted)
-	if removed() and _height:
-		_height = 0
+	# A cached native view can reappear after a verified refund without
+	# another sizing callback. Keep the last known geometry across removal.
+	if removed() and _reserved:
+		_reserved = false
 		banner_changed.emit(0)
+	elif wanted and not _reserved and _height > 0:
+		_reserved = true
+		banner_changed.emit(_height)
 
 
 func set_store(active: bool, now: int) -> void:
@@ -200,10 +206,12 @@ func poll(now: int) -> void:
 			"banner":
 				var px := maxi(int(event.height), 0)
 				var bottom := maxi(int(event.get("bottom", 0)), 0)
-				if not removed() and (px != _height or bottom != banner_bottom):
+				if px != _height or bottom != banner_bottom:
 					banner_bottom = bottom
 					_height = px
-					banner_changed.emit(px)
+					if not removed():
+						_reserved = px > 0
+						banner_changed.emit(px)
 			"consent":
 				privacy_required = event.get("required", false)
 				consent_changed.emit()
