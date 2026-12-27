@@ -31,13 +31,16 @@ def archived_v2():
     data["schema_version"] = 1
     data["candidate"] = "2026-12-27-v1"
     data["prestige"] = data.pop("v2_prestige")
+    data.pop("v3_prestige")
+    data["income_milestones"] = data.pop("v3_income_milestones")
     p = data["parameters"]
     p["prestige_catalogue_budget"] = data["prestige"]["max_lifetime_points"]
     p["max_level"] = p.pop("physical_final_level")
-    p.pop("after_final_batch")
+    p["prestige_scale"] = int(data["prestige"]["eligible_earnings_scale"])
     data.pop("production")
     for business in data["buildings"]:
         business.pop("cycle_seconds")
+        business.pop("progression_order")
     prices = data["centre"]["ordinary_next_upgrade_prices"]
     for level, value in prices.items():
         assert int(value) == p["centre_base"] * p["centre_growth"] ** int(level)

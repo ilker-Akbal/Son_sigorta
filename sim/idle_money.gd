@@ -39,6 +39,10 @@ static func add(a: String, b: String) -> String:
 	return "1" + result if carry else result
 
 
+static func max_zero_diff(a: String, b: String) -> String:
+	return sub(a, b) if cmp(a, b) > 0 else "0"
+
+
 static func sub(a: String, b: String) -> String:
 	assert(cmp(a, b) >= 0)
 	if b == "0":

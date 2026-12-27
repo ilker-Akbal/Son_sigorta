@@ -247,10 +247,10 @@ func _refresh() -> void:
 	Style.fit(power, words.text("idle_power") + "  %d/%d" % [session.used(), session.capacity()])
 	centre.accessibility_name = words.text("idle_centre") + " · " + power.text
 	var gain := session.pending()
-	var ready: bool = gain > 0 and session.state.prestige_unlocked
-	Style.fit_button(transfer, words.text("idle_prestige") + (" +" + str(gain) if ready else ""))
+	var ready: bool = gain != "0" and session.state.prestige_unlocked
+	Style.fit_button(transfer, words.text("idle_prestige") + (" +" + Amount.short(gain, words) if ready else ""))
 	transfer.add_theme_color_override("font_color", Style.GOLD if ready else Style.PAPER)
-	plans.add_theme_color_override("font_color", Style.GOLD if session.state.unspent else Style.PAPER)
+	plans.add_theme_color_override("font_color", Style.GOLD if session.state.unspent != "0" else Style.PAPER)
 	prestige.refresh()
 	var disabled := dock.action.disabled
 	dock.refresh()
@@ -300,7 +300,7 @@ func _open_popup(page: String) -> void:
 	_return_focus = {"reset": transfer, "plans": plans, "amounts": dock.info}[page]
 	var title := words.text("idle_permanent")
 	if page == "reset":
-		title = words.text("idle_reset_title" if session.state.prestige_unlocked and session.pending() else "idle_prestige")
+		title = words.text("idle_reset_title" if session.state.prestige_unlocked and session.pending() != "0" else "idle_prestige")
 	elif page == "amounts":
 		title = dock.names[selection]
 	neighborhood.cancel_gesture()

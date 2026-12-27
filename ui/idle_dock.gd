@@ -116,10 +116,10 @@ func present(selection: String) -> void:
 
 
 func _modes(level: int) -> void:
+	var milestone := words.text("idle_milestone", {"n": session.next_milestone(level) - level})
 	for key in choices:
 		var btn: Button = choices[key]
-		var milestone := words.text("idle_milestone") if level < int(session.data.parameters.physical_final_level) else words.text("idle_plus", {"n": int(session.data.parameters.after_final_batch)})
-		btn.text = {"one": "×1", "ten": "×10", "milestone": milestone, "max": words.text("idle_batch")}[key]
+		Style.fit_button(btn, {"one": "×1", "ten": "×10", "milestone": milestone, "max": words.text("idle_batch")}[key])
 		for state in ["normal", "hover", "pressed"]:
 			var fill := Style.SLATE if key == mode else Style.BASE
 			btn.add_theme_stylebox_override(state, Paint.box(fill.lightened(0.1) if state == "hover" else fill, 12, Style.MINT if key == mode else Style.EDGE, 2 if key == mode else 1))
@@ -183,11 +183,8 @@ func refresh() -> void:
 			if _quoted_level != level:
 				_modes(level)
 				_quoted_level = level
-			for milestone in session.data.income_milestones:
-				if level < int(milestone.level):
-					var factor: String = milestone.cumulative_multiplier
-					note += "   ·   " + words.text("idle_threshold", {"n": int(milestone.level), "m": factor.replace(".", ",") if words.language == "tr" else factor})
-					break
+			var milestone := session.next_milestone(level)
+			note += "  ·  " + words.text("idle_threshold", {"n": milestone, "m": session.milestone_bonus(milestone)})
 			caption = words.text("idle_upgrade_once" if target == level + 1 else "idle_upgrade_by", {"n": target - level})
 		else:
 			caption = words.text("idle_first" if amount == "0" else "idle_connect")

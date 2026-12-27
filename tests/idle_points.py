@@ -1,4 +1,7 @@
-"""Rebuild and independently verify the startup cache for uncapped V3 points."""
+"""Rebuild the historical V3 table used only when checking old save rights.
+
+The active V3.1 formula and its integer inverse are in sim/idle_curves.gd.
+"""
 
 from decimal import Decimal, localcontext, ROUND_CEILING
 from pathlib import Path

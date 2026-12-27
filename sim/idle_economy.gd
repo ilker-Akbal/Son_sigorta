@@ -5,27 +5,29 @@ extends RefCounted
 const Money = preload("res://sim/idle_money.gd")
 const Curves = preload("res://sim/idle_curves.gd")
 const MODES := ["one", "ten", "milestone", "max"]
-# LCM of all cycle lengths in ms. Both normalized progress and the value
-# of the uncompleted part of a millisecond can thus be preserved exactly.
+# The phase denominator remains compatible with V3. A third of a
+# millisecond is the exact common clock quantum for all four cadences.
 const PHASE_UNITS := 360000
-const CREDIT_UNITS := PHASE_UNITS * 1000
+const SUBUNITS := PHASE_UNITS * 3
+const CREDIT_UNITS := SUBUNITS * 1000
 
-static var _content: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/idle.json"))
 static var _prefix: Dictionary = {}
 
-var data := _content
+var data := Curves.content
 var state: Dictionary
 var ids: Array[String] = []
 var visual_levels: Array[int] = [1]
 var offline_limit := int(data.parameters.offline_limit_seconds)
 var _businesses: Dictionary = {}
 var _max_power := 0
+var _points_cache := {"0": "0"}
 
 
 func _init() -> void:
 	for milestone in data.income_milestones:
 		visual_levels.append(int(milestone.level))
 	for row in data.buildings:
+		assert(int(row.progression_order) == ids.size())
 		ids.append(row.id)
 		_businesses[row.id] = row
 		_max_power += int(row.fixed_power)
@@ -52,7 +54,7 @@ func stage(id: String) -> int:
 
 func _extend_prices(id: String, target: int) -> void:
 	var costs: Array = _prefix[id]
-	var index := int(_businesses[id].order) - 1
+	var index := int(_businesses[id].progression_order)
 	while costs.size() <= target:
 		costs.append(Money.add(costs.back(), Curves.price(index, costs.size() - 1)))
 
@@ -62,6 +64,20 @@ func upgrade_cost(id: String, current: int, target: int) -> String:
 		return "0"
 	_extend_prices(id, target)
 	return Money.sub(_prefix[id][target], _prefix[id][current])
+
+
+func next_milestone(current: int) -> int:
+	for milestone in data.income_milestones:
+		if current < int(milestone.level):
+			return int(milestone.level)
+	return current + Curves.MILESTONE_STEP - current % Curves.MILESTONE_STEP
+
+
+func milestone_bonus(target: int) -> int:
+	for milestone in data.income_milestones:
+		if target == int(milestone.level):
+			return int(milestone.additional_multiplier_numerator)
+	return 2 if target > Curves.MILESTONE_STEP and target % Curves.MILESTONE_STEP == 0 else 1
 
 
 func target_level(id: String, mode := "one") -> int:
@@ -74,9 +90,7 @@ func target_level(id: String, mode := "one") -> int:
 		"ten":
 			return current + 10
 		"milestone":
-			if current >= visual_levels.back():
-				return current + int(data.parameters.after_final_batch)
-			return visual_levels[stage(id)]
+			return next_milestone(current)
 		"max":
 			# Extend only until the first unaffordable step, once per new
 			# maximum. Subsequent previews binary-search the shared prefix.
@@ -105,22 +119,37 @@ func price(id: String, mode := "one") -> String:
 	return upgrade_cost(id, level(id), target_level(id, mode))
 
 
+func prestige_multiplier(claimed := "") -> String:
+	var lifetime: String = state.claimed if claimed == "" else claimed
+	return Money.add("1", Money.mul(lifetime, int(data.prestige.automatic_income_per_point)))
+
+
+func v3_income(id: String) -> String:
+	return _production_rate(id, level(id), true)
+
+
 func revenue(id: String, at_level: int) -> String:
+	return _production_rate(id, at_level, false)
+
+
+func _production_rate(id: String, at_level: int, legacy: bool) -> String:
 	if at_level <= 0 or not _businesses.has(id):
 		return "0"
 	var row: Dictionary = _businesses[id]
 	var base: String
-	if at_level > int(data.parameters.physical_final_level):
+	if at_level >= int(data.parameters.physical_final_level):
 		# The post-200 curve floors once, before any permanent multipliers.
-		base = Curves.revenue(int(row.order) - 1, at_level)
+		base = Curves.revenue(int(row.progression_order), at_level, legacy)
 	else:
 		var result := int(row.base_income_per_second) * at_level
-		for milestone in data.income_milestones:
+		for milestone in (data.v3_income_milestones if legacy else data.income_milestones):
 			if at_level < int(milestone.level):
 				break
 			@warning_ignore("integer_division")
 			result = result * int(milestone.additional_multiplier_numerator) / int(milestone.additional_multiplier_denominator)
 		base = str(result)
+	if not legacy and state.claimed != "0":
+		base = Money.mul_big(base, prestige_multiplier())
 	return Money.twice(base, state.global_rank + state.district_rank[row.district] + state.building_rank[id])
 
 
@@ -139,7 +168,7 @@ func rate() -> String:
 	return total
 
 
-func cycle_ms(id: String, at_level := -1) -> int:
+func v3_cycle_ms(id: String, at_level := -1) -> int:
 	if not _businesses.has(id):
 		return 0
 	var current := level(id) if at_level < 0 else at_level
@@ -149,17 +178,37 @@ func cycle_ms(id: String, at_level := -1) -> int:
 	return duration
 
 
+func cycle_ticks(id: String, at_level := -1) -> int:
+	var interval := v3_cycle_ms(id, at_level)
+	if not interval:
+		return 0
+	var maximum := int(data.prestige.max_cadence)
+	var speed := maximum if Money.cmp(state.claimed, str(maximum - 1)) >= 0 else 1 + int(state.claimed)
+	@warning_ignore("integer_division")
+	var ticks := maxi(3 * int(data.production.minimum_ms), interval * 3 / speed)
+	assert(SUBUNITS % ticks == 0)
+	return ticks
+
+
+# Fractional milliseconds are for display only. The ledger works in ticks.
+func cycle_ms(id: String, at_level := -1) -> float:
+	return cycle_ticks(id, at_level) / 3.0
+
+
 func cycle_progress(id: String) -> float:
 	return float(state.cycles[id].phase) / PHASE_UNITS if _businesses.has(id) else 0.0
 
 
 func cycle_payment(id: String, at_level := -1) -> String:
 	var current := level(id) if at_level < 0 else at_level
-	var split := Money.divmod_small(Money.mul(revenue(id, current), cycle_ms(id, current)), 1000)
-	if split[1] == 0:
+	var split := Money.divmod_small(Money.mul(revenue(id, current), cycle_ticks(id, current)), 3000)
+	if not split[1]:
 		return split[0]
-	var digits := ("%03d" % split[1]).trim_suffix("0").trim_suffix("0")
-	return split[0] + "." + digits
+	@warning_ignore("integer_division")
+	var digits := "%03d" % (split[1] / 3)
+	if split[1] % 3:
+		return split[0] + "." + digits + "…"
+	return split[0] + "." + digits.trim_suffix("0").trim_suffix("0")
 
 
 func unlocked(id: String) -> bool:
@@ -200,26 +249,31 @@ func centre_price() -> String:
 	return "0" if centre_full() else centre_cost(state.centre)
 
 
-func points(earned: String) -> int:
-	return Curves.points(earned)
+func points(earned: String) -> String:
+	if not _points_cache.has(earned):
+		# Only keep a short working set for the fixed anchor and recent payouts.
+		if _points_cache.size() >= 8:
+			_points_cache.clear()
+		_points_cache[earned] = Curves.points(earned)
+	return _points_cache[earned]
 
 
-func _entitlement(snapshot: Dictionary) -> int:
-	return snapshot.anchor_points + points(snapshot.earned) - points(snapshot.anchor_earned)
+func _entitlement(snapshot: Dictionary) -> String:
+	var increment := Money.sub(points(snapshot.earned), points(snapshot.anchor_earned))
+	return Money.add(snapshot.anchor_points, increment)
 
 
-func pending() -> int:
-	return maxi(0, _entitlement(state) - state.claimed)
+func pending() -> String:
+	return Money.max_zero_diff(_entitlement(state), state.claimed)
 
 
-func _missing_earnings(award: int) -> String:
-	var q: int = award + points(state.anchor_earned) - state.anchor_points
-	var threshold := Curves.threshold(maxi(0, q))
-	return Money.sub(threshold, state.earned) if Money.cmp(threshold, state.earned) > 0 else "0"
+func _missing_earnings(award: String) -> String:
+	var q := Money.max_zero_diff(Money.add(award, points(state.anchor_earned)), state.anchor_points)
+	return Money.max_zero_diff(Curves.threshold(q), state.earned)
 
 
 func next_point_target() -> String:
-	return _missing_earnings(_entitlement(state) + 1)
+	return _missing_earnings(Money.add(_entitlement(state), "1"))
 
 
 func plan_rank(key: String) -> int:
@@ -234,25 +288,35 @@ func plan_multiplier(key: String) -> String:
 	return Money.twice("1", plan_rank(key))
 
 
-func _plan_cost(snapshot: Dictionary, key: String) -> int:
+func _first_cost(key: String) -> String:
 	var catalogue: Dictionary = data.prestige
 	if key == "income":
-		var rank: int = snapshot.global_rank
-		return (rank + 1) * (rank + int(catalogue.global_first_price))
+		return str(int(catalogue.global_first_price))
 	if key == "power":
-		return int(catalogue.power_perk_price) if snapshot.power_rank < int(catalogue.power_perk_max_rank) else 0
+		return str(int(catalogue.power_perk_price))
 	if catalogue.district_bases.has(key):
-		var next: int = snapshot.district_rank[key] + 1
-		return int(catalogue.district_bases[key]) * next * next
-	if _businesses.has(key) and snapshot.building_rank[key] < int(catalogue.per_building_income_perk_max_rank):
-		return int(catalogue.building_prices[_businesses[key].district])
-	return 0
+		return str(int(catalogue.district_bases[key]))
+	if _businesses.has(key):
+		var order := int(_businesses[key].progression_order)
+		return str(int(catalogue.building_prices[order]))
+	return "0"
 
 
-func plan_cost(key: String) -> int:
+func _plan_cost(snapshot: Dictionary, key: String) -> String:
+	var price := _first_cost(key)
+	if key == "income":
+		return Money.twice(price, snapshot.global_rank)
+	if snapshot.district_rank.has(key):
+		return Money.twice(price, snapshot.district_rank[key])
+	if (key == "power" and snapshot.power_rank) or snapshot.building_rank.get(key, 0):
+		return "0"
+	return price
+
+
+func plan_cost(key: String) -> String:
 	return _plan_cost(state, key)
 
 
 func plan_target(key: String) -> String:
-	var needed := maxi(0, plan_cost(key) - state.unspent)
-	return _missing_earnings(state.claimed + needed) if needed else "0"
+	var needed := Money.max_zero_diff(plan_cost(key), state.unspent)
+	return _missing_earnings(Money.add(state.claimed, needed)) if needed != "0" else "0"

@@ -2,7 +2,7 @@
 
 **Elektriği getir, işletmeleri büyüt, mahalleyi canlandır.**
 
-`feat/idle-rework` dalındaki V3, Godot 4.7.2 ile çalışır. Çınar, Pazar, İskele ve Sanayi aynı haritada 24 işletmeyi paylaşır. Yerel sürümde gerçek para mağazası kapalıdır.
+`feat/idle-rework` dalındaki V3.1, Godot 4.7.2 ile çalışır. Çınar, Pazar, İskele ve Sanayi aynı haritada 24 işletmeyi paylaşır. Yerel sürümde gerçek para mağazası kapalıdır.
 
 ## Oynama
 
@@ -13,27 +13,30 @@
 
 ## Ekonomi ve kayıt
 
+[Prestij fiyatları, geri dönüş süreleri ve kayıt geçişi](IDLE_V3_1_RAPORU.md)
+
 - Giriş sahnesi `ui/idle.tscn`, oyun verileri `data/idle.json`, TR/EN metinleri `data/strings.json` ve `data/idle_strings.json` içindedir.
-- `sim/idle_money.gd` tam tutarları ondalık dizgelerle işler. `sim/idle_economy.gd` tekil fiyatların ön toplamından toplu teklif üretir. 200 son fiziksel aşamadır. `sim/idle_curves.gd` daha sonraki gelir, bedel ve puan eşiklerini gerektiğinde genişletir. `data/idle_points.json` ilk 512 eşiğin önbelleğidir.
+- `sim/idle_money.gd` para ve puanları ondalık dizgelerle tam sayı olarak işler. `sim/idle_economy.gd` toplu teklifleri tekil fiyatların ön toplamından üretir. Son fiziksel aşama 200’dür. Gelir bonusları 50, 100, 200, 400, 600 ve sonraki her 200 seviyede devam eder.
+- Devirle verilen her puan otomatik gelir çarpanına 3 ekler. Puan harcamak bu gücü azaltmaz. `sim/idle_curves.gd` içindeki `threshold` ve `points` aynı dördüncü dereceden eşik ile tam sayılı tersini kullanır. `data/idle_points.json` sadece eski V3 hakları için okunur.
 - Üretim döngüsü bittiğinde kasa ve prestije uygun kazanç birlikte artar. Seviye veya plan satın alındığında eski oranla biriken tutar ve döngü evresi korunur. Oyunun kapalı olduğu sürenin en fazla sekiz saati ödenir.
-- `user://idle-v3/` iki kayıt yuvası kullanır. V2 kaydı varsa son V2 aralığı önceki kuralla kapatılır. Kazanç ve o andaki puan hakkı bir kez sabitlenir. Eski planlar eski bedelleriyle, harcanabilir ve bekleyen puanlar, kesirler, ayarlar ve satın alma haklarıyla taşınır. V2 dosyaları değişmez.
+- `user://idle-v3-1/` iki kayıt yuvası kullanır. Geçişte önce V3, yoksa V2 kontrol edilir. Eski döneme ait süre eski oranla kapatılır. Kazanç ve o andaki puan hakkı bir kez sabitlenir. Eski bedellerle alınan planlar, harcanabilir ve bekleyen puanlar, kesirler, ayarlar ve satın alma hakları taşınır. Önceki kayıtlar değişmez.
 - V2 yoksa V1 kaydı salt okunur. Eski para, seviyeler, ayarlar ve tema hakları kopyalanır. Bağlı binaları besleyecek en küçük merkez kurulur. V1 geçiş geliri prestije sayılmaz.
 - Sağlam V4 kampanyası varsa Ayarlar'da tek seferlik onaylı aktarım sunulur. Dil, ses, erişilebilirlik ayarları ve tema hakları taşınır. Eski kasa, kampanya ilerlemesi, işlem geçmişi ve bekleyen siparişler V4'te korunur. Gerçek para paketleri yeniden teslim edilmez.
 
 ## Yerel doğrulama
 
-Windows'ta `Windows RC2` dışa aktarma ayarına çıkış yolu olarak `build/idle-v3/windows/SonSigorta.exe` verilir. V2 ayrı klasörde kalır. Aşağıdaki Godot betiklerini proje kökünde `godot --path . --script res://tests/<ad>.gd` ile çalıştırabilirsin. İlk üç betik için `--headless` kullanılabilir.
+Windows'ta `Windows RC2` dışa aktarma ayarına çıkış yolu olarak `build/idle-v3-1/windows/SonSigorta.exe` verilir. V3 ayrı klasörde kalır. Aşağıdaki Godot betiklerini proje kökünde `godot --path . --script res://tests/<ad>.gd` ile çalıştırabilirsin. İlk üç betik için `--headless` kullanılabilir.
 
 | Betik | Kapsam |
 | --- | --- |
 | `idle_sim` | Döngüler, plan ve devir işlemleri, kayıt geçişi, kesintili yazma ve eski haklar |
-| `idle_curves` | 24 bina, 200 sonrası fiyatlar ve genişleyen puan eşikleri |
+| `idle_curves` | Tam sayı eşikleri, tek yuvarlama, kesirli döngüler ve büyük puan bakiyeleri |
 | `idle_pacing` | Hızlandırılmış erken ve ileri ekonomi senaryoları |
 | `idle_ui` | Normal düğmeler ve harita girişleriyle izole kayıtlı akış. Görüntü almak için `-- --screens=<mutlak-dizin>` eklenir |
 | `idle_stages` | 96 bina görünümü ve ödeme hareketleri. Grafik sürücüsü ve `-- --screens=<mutlak-dizin>` gerekir |
 | `idle_city_perf` | 24 aktif binalı harita. `--resolution 480x854 --disable-vsync --fixed-fps 60` ile iki kamera görünümünü karşılaştırır |
 
-`python -B tests/idle_points.py` başlangıç eşiklerini bağımsız olarak doğrular. `--write` tabloyu yeniden üretir. `tests/idle_reference.py` eski V2 referansını korur. Sürekli gelirle hesaplanan eski satın alma süreleri V3 döngüleri için kabul ölçütü değildir.
+`python -B tests/idle_points.py` eski V3 eşiklerini bağımsız olarak doğrular. `--write` tabloyu yeniden üretir. `tests/idle_reference.py` eski V2 referansını korur. Sürekli gelirle hesaplanan eski satın alma süreleri V3.1 döngüleri için kabul ölçütü değildir.
 
 ## Önceki kampanya ve yayın belgeleri
 

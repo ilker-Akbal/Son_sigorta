@@ -18,8 +18,9 @@ static func full(value: String, words: Words) -> String:
 
 
 static func short(value: String, words: Words) -> String:
-	if "." in value and value.length() > 6:
-		return short(value.get_slice(".", 0), words)
+	if "." in value:
+		var whole := value.get_slice(".", 0)
+		return full(value, words) if whole.length() <= 6 else short(whole, words)
 	if value.length() <= 6:
 		return full(value, words)
 	var units := UNITS_TR if words.language == "tr" else UNITS_EN
@@ -36,8 +37,12 @@ static func rate(value: String, words: Words) -> String:
 	return short(str(value), words) + words.text("idle_second")
 
 
-static func duration(ms: int, words: Words) -> String:
-	var value := str(ms / 1000.0).trim_suffix(".0")
+static func duration(ms: float, words: Words) -> String:
+	# Durations like 4000/3 ms are displayed as repeating fractions. The
+	# production ledger keeps their exact numerator and denominator.
+	var value := str(floorf(ms) / 1000.0).trim_suffix(".0")
+	if ms != floorf(ms):
+		value += "…"
 	if words.language == "tr":
 		value = value.replace(".", ",")
 	return value + " " + words.text("idle_sec")

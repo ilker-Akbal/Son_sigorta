@@ -1,6 +1,7 @@
 extends SceneTree
 ## Real controls and isolated save slots, accelerated application clock.
-## Optionally pass -- --screens=<absolute directory> on a graphical backend.
+## Pass -- --screens=<absolute directory> on a graphical backend. The default
+## covers the changed controls. --all-districts adds wider map regression.
 
 const Screen = preload("res://ui/idle_screen.gd")
 class ClockScreen extends Screen:
@@ -156,7 +157,6 @@ func _gestures() -> void:
 	await _tap(screen.bookmarks.cinar)
 	await _tap(screen.overview)
 	_expect(screen.selection == "bakery" and map.zoom < 0.5, "City bookmark preserves selection")
-	await _capture("city-night")
 	await _tap(screen.bookmarks.cinar)
 
 
@@ -218,53 +218,55 @@ func _centre_to(power: int) -> void:
 		_expect(screen.selection == "centre" and game.capacity() > previous and screen.neighborhood.world.position == position, "Upgrade centre to " + str(power))
 		if game.capacity() == previous:
 			return
-	await _capture("plant-" + str(power))
 
 
 func _run() -> void:
 	_expect(ProjectSettings.get_setting("application/run/main_scene") == "res://ui/idle.tscn", "Launch scene")
+	var extended := "--all-districts" in OS.get_cmdline_user_args()
 	await _start(1800000000000)
 	var game := screen.session
 	var dock := screen.dock
 	var map := screen.neighborhood
-	await _capture("01-start")
 	await _open("bakery")
 	var rect := dock.action.get_global_rect()
 	_expect(game.level("bakery") == 0 and dock.action.text == "Fırına elektriği ver", "First tap opens only")
-	await _capture("02-unconnected")
 	await _tap(dock.action)
 	_expect(game.level("bakery") == 1 and map.street.is_connecting(0), "Successful animated connection")
 	_expect(rect == dock.action.get_global_rect(), "Connection does not move action button")
-	if shots:
-		await create_timer(0.44).timeout
-		await _capture("03-wire")
 	await create_timer(0.77).timeout
-	_advance(1000)
-	await _capture("04-connected")
 	_expect(not map.street.is_connecting(0) and map.plots.bakery.art._lit, "Energized after route")
-	_advance(4000)
+	_advance(5000)
 	_expect(game.state.balance == "8" and dock.action.disabled, "First payment and disabled at 5s")
 	await _tap(dock.action)
 	_expect(game.level("bakery") == 1 and screen.selection == "bakery" and rect == dock.action.get_global_rect(), "No unwanted purchase")
 	_advance(3000)
 	_expect(game.state.balance == "16" and not dock.action.disabled, "First upgrade available at 8s")
-	await _buy_to(11)
-	await _gestures()
-	await _open("bakery")
-	await _buy_to(49)
-	for milestone in [50, 100, 200]:
-		await _buy_to(milestone - 1)
-		_wait_for(game.price("bakery"))
-		await _capture("bakery-" + str(milestone - 1))
-		await _buy_to(milestone)
-		await _capture("bakery-" + str(milestone))
-		_expect(game.stage("bakery") == [50, 100, 200].find(milestone) + 2, "Visual milestone")
-	_expect(dock.choices.milestone.text == "+50 seviye", "Post-200 batch label")
-	await _buy_to(201)
-	_expect(game.rate() == "3645" and game.stage("bakery") == 4, "201 continues after last physical stage")
-	await _capture("bakery-201")
+	if extended:
+		await _buy_to(11)
+		await _gestures()
+		await _open("bakery")
+		await _buy_to(49)
+	else:
+		await _tap(dock.choices.ten)
+		for target in [11, 21]:
+			_wait_for(game.price("bakery", "ten"))
+			await _tap(dock.action)
+			_expect(game.level("bakery") == target and dock.mode == "ten", "Repeated batch")
+	var position := map.world.position
+	var zoom := map.zoom
 	await _tap(dock.choices.milestone)
-	_expect(game.target_level("bakery", dock.mode) == 251, "Quote next 50")
+	for threshold in [50, 100, 200, 400]:
+		var count := str(threshold - game.level("bakery"))
+		_expect(dock.mode == "milestone" and game.target_level("bakery", dock.mode) == threshold, "Real next milestone")
+		_expect(dock.choices.milestone.text.contains("+" + count) and dock.action.text.begins_with(count + " "), "Purchase count")
+		_expect(dock.hint.text.contains(str(threshold)) and dock.hint.text.ends_with("×3" if threshold == 200 else "×2"), "Incremental milestone bonus")
+		if threshold == 400:
+			await _capture("milestone-400")
+			break
+		_wait_for(game.price("bakery", dock.mode))
+		await _tap(dock.action)
+		_expect(game.level("bakery") == threshold and screen.selection == "bakery", "Stable selected bakery")
+		_expect(rect == dock.action.get_global_rect() and map.world.position == position and map.zoom == zoom, "Stable purchase position and camera")
 	await _tap(dock.info)
 	await _capture("amounts")
 	for line in screen.prestige.body.get_children():
@@ -280,7 +282,7 @@ func _run() -> void:
 		event.echo = index in [1, 2]
 		root.push_input(event, true)
 	await process_frame
-	_expect(game.level("bakery") == 202, "Held key produces one order")
+	_expect(game.level("bakery") == 201 and game.stage("bakery") == 4 and game.rate() == "4860", "Held key produces one order beyond physical stages")
 	_advance(1321)
 	var bank: Dictionary = game.state.cycles.bakery.duplicate()
 	var close_time := screen.now
@@ -297,7 +299,6 @@ func _run() -> void:
 	await _tap(screen.plans)
 	_expect(not screen.notice.visible and screen.prestige.visible, "Deferred toast while in shop")
 	await _tap(screen.prestige.tabs.cinar)
-	await _capture("plans-paused-notice")
 	await _tap(screen.prestige.close)
 	_expect(screen.notice.visible, "Notice after shop")
 	cash = game.state.balance
@@ -310,12 +311,11 @@ func _run() -> void:
 	_expect(game.state.balance == cash and game.offline_gain == "0", "Second reopen no repeated award")
 	await _tap(screen.bookmarks.centre)
 	await _open("centre")
-	for capacity in [2, 4, 12, 24]:
-		await _centre_to(capacity)
+	await _centre_to(24 if extended else 12)
 	await _tap(dock.close)
 	_expect(screen.selection.is_empty(), "Dismiss does not select an object behind dock")
 	await _tap(screen.bookmarks.cinar)
-	for index in range(1, game.ids.size()):
+	for index in range(1, game.ids.size() if extended else 6):
 		var id := game.ids[index]
 		var region: String = game.data.buildings[index].district
 		if index % 6 == 0:
@@ -335,31 +335,40 @@ func _run() -> void:
 		_expect(game.level(id) == 1 and dock.active == id, "Connected " + id)
 		if game.level(id) == 0:
 			break
-	await _tap(dock.close)
-	await _tap(screen.overview)
-	await create_timer(0.82).timeout
-	_advance(10500)
-	await _capture("city-active")
-	_expect(game.used() == 60 and game.pending() > 44, "Full city above old prestige cap")
-	for region in screen.districts:
-		await _tap(screen.bookmarks[region])
-		await _capture("district-" + region)
+	if extended:
+		await _tap(dock.close)
+		await _tap(screen.overview)
+		await create_timer(0.82).timeout
+		_advance(10500)
+		_expect(game.used() == 60 and Money.cmp(game.pending(), "44") > 0, "Full city above old prestige cap")
+	await _tap(screen.bookmarks.cinar)
+	await _open("bakery")
+	await _tap(dock.choices.ten)
 	var reward := game.pending()
+	var next_power := game.prestige_multiplier(reward)
+	var load := game.used()
+	_expect(extended or reward == "3", "Three actual points before reset")
 	await _tap(screen.transfer)
 	var popup := screen.prestige
-	_expect(popup.visible and popup.confirm.visible and popup._stats.text.contains(str(reward)), "Single confirmation")
-	await _capture("prestige")
+	_expect(popup.visible and popup.confirm.visible and popup._stats.text.contains(Screen.Amount.short(reward, screen.words)), "Single confirmation")
+	_expect(popup._power.text.contains("×1 → ×" + Screen.Amount.short(next_power, screen.words)) and game.prestige_multiplier() == "1", "Pending prestige changes only the preview")
+	await _capture("reset-tr")
 	_expect(popup._stats.size.y > 10 and popup._details.size.y > 10 and popup.scroll.get_global_rect().encloses(popup._details.get_global_rect()), "Reward and warning fully visible")
 	await _tap(popup.cancel)
-	_expect(game.state.claimed == 0 and game.used() == 60, "Cancel reset")
+	_expect(game.state.claimed == "0" and game.used() == load, "Cancel reset")
 	await _tap(screen.gear)
 	await _option("large_text")
 	await _option("language")
 	await _key(KEY_ESCAPE)
 	await _tap(screen.transfer)
-	await _capture("large-en-reset")
+	_expect(popup._power.text.begins_with("Permanent income") and popup._power.size.y > 10, "Large English preview")
 	_expect(popup.scroll.get_global_rect().encloses(popup._details.get_global_rect()), "Large reset warning in view")
 	await _tap(popup.cancel)
+	await _tap(screen.plans)
+	await _tap(popup.tabs.industry)
+	_expect(popup.cards.industry.button.text.contains("17,424 pts") and popup.cards.industry.button.text.contains("short"), "Full cost and shortfall in English")
+	await _capture("plans-industry-large-en")
+	await _tap(popup.close)
 	await _tap(screen.gear)
 	await _option("language")
 	await _option("large_text")
@@ -370,52 +379,38 @@ func _run() -> void:
 	_mouse(pos, true)
 	_mouse(pos, false)
 	await process_frame
-	_expect(game.state.unspent == reward and game.state.claimed == reward and game.pending() == 0 and not popup.visible, "Double tap grants once")
-	_expect(screen.selection == "", "Second tap does not pass through confirmation")
+	_expect(game.state.unspent == reward and game.state.claimed == reward and game.pending() == "0" and not popup.visible, "Double tap grants once")
+	_expect(screen.selection == "bakery" and dock.mode == "ten", "Second tap does not pass through confirmation")
 	_expect(game.used() == 1 and game.level("bakery") == 1 and game.state.balance == "0" and map.street._live(0) and not map.street._live(1), "Map after reset")
 	await _tap(screen.plans)
-	var general: Button = popup.cards.income.button
-	var location := general.get_global_rect()
-	for cost in [3, 8, 15]:
-		_expect(game.plan_cost("income") == cost and general.get_global_rect() == location, "Stationary repeat buy")
-		await _tap(general)
-	await _tap(popup.cards.power.button)
-	_expect(game.rate() == "16" and game.capacity() == 4 and map.street._capacity == 4, "Permanent plan effects")
-	await _capture("plans-general")
+	await _tap(popup.tabs.general)
+	if not extended:
+		_expect(popup.cards.income.button.disabled and popup.cards.income.button.text.contains("20.094 puan eksik"), "General points shortfall")
+		_expect(popup.cards.power.button.disabled and popup.cards.power.button.text.contains("31 puan eksik"), "Capacity points shortfall")
 	for key in screen.districts:
 		await _tap(popup.tabs[key])
-		_expect(popup.cards.size() == 7 and popup.cards.has(key), "Single district " + key)
+		_expect(popup.cards.keys() == [key] + screen.districts[key], "Plan order in " + key)
 	await _tap(popup.tabs.cinar)
-	await _tap(popup.cards.cinar.button)
+	if not extended:
+		_expect(not popup.cards.bakery.button.disabled and not popup.cards.apartment.button.disabled and popup.cards.grocery.button.disabled, "Prices allow two early choices")
+		_expect(popup.cards.grocery.button.text.contains("1 puan eksik"), "Exact one-point gap")
+	var location: Rect2 = popup.cards.bakery.button.get_global_rect()
 	await _tap(popup.cards.bakery.button)
-	_expect(game.plan_cost("cinar") == 24 and game.rate() == "64" and popup.cards.bakery.button.disabled, "Stacked effects and ownership")
+	_expect(game.plan_cost("cinar") == "43" and game.prestige_multiplier() == next_power and game.rate() == Money.mul(next_power, 4), "Spending preserves automatic power")
+	_expect(popup.cards.bakery.button.disabled and popup.cards.bakery.button.text == "Etkin" and popup.cards.bakery.button.get_global_rect() == location, "Owned bakery in place")
 	await _capture("plans-cinar")
 	for card in popup.cards.values():
 		_expect(card.effect.size.y > 10 and card.effect.size.x > 100, "Visible plan effect")
 	await _tap(popup.close)
-	await _tap(screen.bookmarks.cinar)
-	await _open("bakery")
-	await _tap(screen.gear)
-	await _option("large_text")
-	await _key(KEY_ESCAPE)
-	await _capture("large-tr")
-	await _tap(screen.gear)
-	await _option("language")
-	await _key(KEY_ESCAPE)
-	_advance(4000)
-	_expect(game.state.balance == "256", "New cycle at stacked income")
-	await _capture("large-en")
-	await _tap(screen.plans)
-	await _tap(popup.tabs.general)
-	await _capture("large-en-general")
-	await _tap(popup.tabs.industry)
-	await _capture("large-en-plans")
-	await _tap(popup.close)
+	_advance(1000)
+	_expect(game.state.balance == game.rate() and game.cycle_ms("bakery") == 1000, "Fresh bakery payout after 1 s")
+	_expect(extended or (game.state.balance == "40" and dock.cycle.text == "1 sn arayla +40"), "First post-reset payment shown")
+	_expect(dock.mode == "ten" and screen.selection == "bakery" and dock.action.get_global_rect() == rect, "Selection and batch survive prestige")
 	await _tap(dock.choices.max)
 	var goal := game.target_level("bakery", "max")
 	await _tap(dock.action)
 	_expect(game.level("bakery") == goal and goal > 1 and dock.mode == "max" and screen.selection == "bakery", "Max order and stable mode")
-	print("Idle V3 accelerated UI, 24 connections, stages, gestures, reopen, reset +", reward, ", plans, TR/EN. Failures: ", failures.size())
+	print("Idle V3.1 accelerated UI, batches, milestones, reopen, reset +", reward, ", plans, TR/EN. Failures: ", failures.size())
 	screen.queue_free()
 	await process_frame
 	quit(1 if failures else 0)

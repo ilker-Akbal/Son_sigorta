@@ -25,6 +25,7 @@ var body: VBoxContainer
 var scroll: ScrollContainer
 var _layout := VBoxContainer.new()
 var _stats: Label
+var _power: Label
 var _details: Label
 var _error: Label
 
@@ -83,6 +84,7 @@ func show_page(next: String, title: String, amounts: Array = []) -> void:
 	match page:
 		"reset":
 			_stats = _line(body, "", 22, Style.GOLD, true, true)
+			_power = _line(body, "", 18, Style.MINT, true, true)
 			_details = _line(body, "", 17, Style.DIM, false, true)
 			var buttons := HBoxContainer.new()
 			Paint.spacing(buttons, 10)
@@ -144,9 +146,10 @@ func _card(key: String, title: String) -> void:
 	row.add_child(box)
 	_line(box, title, 17, Style.PAPER, true, true)
 	var effect := _line(box, "", 16, Style.MINT, true, true)
-	var button := Style.button(row, "Buy_" + key, "", transact.emit.bind("buy", key), true, 16)
-	button.custom_minimum_size = Vector2(141, 50)
+	var button := Style.button(row, "Buy_" + key, "", transact.emit.bind("buy", key), true, 15)
+	button.custom_minimum_size = Vector2(153, 58 if session.state.settings.large_text else 50)
 	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	button.add_theme_stylebox_override("disabled", Paint.box(Style.SLATE, 15, Style.EDGE, 1))
 	button.add_theme_color_override("font_disabled_color", Style.DIM)
 	cards[key] = {"effect": effect, "button": button, "title": title}
 
@@ -160,25 +163,42 @@ func refresh() -> void:
 	if page == "reset":
 		var unlocked: bool = session.state.prestige_unlocked
 		var gain := session.pending()
-		var ready := unlocked and gain > 0
+		var ready := unlocked and gain != "0"
 		_stats.visible = ready
-		_stats.text = words.text("idle_gain", {"n": gain})
+		_power.visible = ready
+		if ready:
+			var next := Money.add(session.state.claimed, gain)
+			_stats.text = words.text("idle_gain_one" if gain == "1" else "idle_gain", {"n": Amount.short(gain, words)})
+			_power.text = words.text("idle_reset_power", {
+				"from": Amount.short(session.prestige_multiplier(), words),
+				"to": Amount.short(session.prestige_multiplier(next), words)})
 		_details.text = words.text("idle_reset_effect") if ready else (words.text("idle_next_point", {"n": Amount.short(session.next_point_target(), words)}) if unlocked else words.text("idle_access"))
 		confirm.visible = ready
 		confirm.disabled = not ready or session.damaged
 		cancel.text = words.text("cancel" if ready else "idle_new_run")
 	elif page == "plans":
-		_stats.text = words.text("idle_banked", {"n": session.state.unspent})
+		var wallet: String = session.state.unspent
+		_stats.text = words.text("idle_banked_one" if wallet == "1" else "idle_banked", {"n": Amount.short(wallet, words)})
 		for key in cards:
 			var card: Dictionary = cards[key]
 			var price := session.plan_cost(key)
+			var owned := price == "0"
+			var shortfall := Money.cmp(price, wallet) > 0
 			var current := session.plan_multiplier(key)
 			var effect := "×" + Amount.short(current, words)
 			if key == "income" or key in districts:
 				effect = words.text("idle_rank", {"n": session.plan_rank(key)}) + "   " + effect
-			if price:
+			if not owned:
 				effect += " → ×" + Amount.short(Money.twice(current, 1), words)
 			card.effect.text = effect
-			Style.fit_button(card.button, words.text("idle_cost_point", {"n": price}) if price else words.text("idle_owned"))
-			card.button.disabled = not price or price > session.state.unspent or session.damaged
-			card.button.accessibility_name = card.title + " · " + effect + " · " + card.button.text
+			var label := words.text("idle_owned")
+			if shortfall:
+				var missing := Money.sub(price, wallet)
+				label = words.text("idle_price_points", {"n": Amount.short(price, words)})
+				label += "\n" + words.text("idle_afford_one" if missing == "1" else "idle_afford", {"n": Amount.short(missing, words)})
+			elif not owned:
+				label = words.text("idle_cost_point", {"n": Amount.short(price, words)})
+			Style.fit_button(card.button, label)
+			card.button.disabled = owned or shortfall or session.damaged
+			card.button.tooltip_text = words.text("idle_price_points", {"n": Amount.full(price, words)}) if price.length() > 6 else ""
+			card.button.accessibility_name = card.title + " · " + effect + " · " + label

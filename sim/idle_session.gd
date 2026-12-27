@@ -7,8 +7,8 @@ const Ledger = preload("res://sim/iap_ledger.gd")
 const Legacy = preload("res://sim/idle_legacy.gd")
 signal cycle_paid(id: String)
 
-const VERSION := 3
-const DIRECTORY := "idle-v3"
+const VERSION := 31
+const DIRECTORY := "idle-v3-1"
 const CHECKPOINT_MS := 30000
 const CLOCK_JUMP := 24 * 3600000
 const SETTINGS := {"language": "tr", "large_text": false, "reduced_motion": false, "effects": true, "ambience": true}
@@ -42,9 +42,11 @@ func _init(directory := SaveStore.player_directory(), language := "tr", now := i
 	if state.is_empty():
 		state = _new_state(language, now)
 		if not damaged:
-			_load_v2(directory)
-			if _migration_from == 0 and not damaged:
-				_load_v1(directory)
+			_load_previous(directory, 3)
+		if _migration_from == 0 and not damaged:
+			_load_previous(directory, 2)
+		if _migration_from == 0 and not damaged:
+			_load_v1(directory)
 	if damaged:
 		save_error = ERR_FILE_CORRUPT
 		return
@@ -71,10 +73,10 @@ func _new_state(language: String, now: int) -> Dictionary:
 		settings.language = language
 	return {
 		"idle_version": VERSION, "districts": districts, "cycles": cycles,
-		"district_rank": district_ranks, "anchor_earned": "0", "anchor_points": 0,
-		"old_plans": {}, "carry": 0, "earned_carry": 0,
+		"district_rank": district_ranks, "anchor_earned": "0", "anchor_points": "0",
+		"prior_anchor": "", "old_plans": {}, "v3_plans": {}, "carry": 0, "earned_carry": 0,
 		"balance": "0", "fraction": 0, "earned": "0", "earned_fraction": 0,
-		"claimed": 0, "unspent": 0, "centre": int(data.centre.start_level),
+		"claimed": "0", "unspent": "0", "centre": int(data.centre.start_level),
 		"global_rank": 0, "power_rank": 0, "building_rank": ranks,
 		"prestige_unlocked": false, "goal": "income",
 		"accounted_until": maxi(0, now), "settled_ranges": [], "settings": settings,
@@ -95,32 +97,63 @@ func _v2_points(earned: String) -> int:
 	return low
 
 
-func _load_v2(directory: String) -> void:
-	var source := SaveStore.new(directory.path_join("idle-v2"), _valid_v2, _reject_legacy)
+func _previous_points(earned: String, prior_anchor: String) -> int:
+	# A V3 profile can itself have a V2 starting point. In that case the
+	# old earned award was already offset. Preserve both offsets exactly.
+	if prior_anchor == "":
+		return _v2_points(earned)
+	return _v2_points(prior_anchor) + Curves.v3_points(earned) - Curves.v3_points(prior_anchor)
+
+
+func _anchor(snapshot: Dictionary) -> void:
+	snapshot.anchor_earned = snapshot.earned
+	snapshot.anchor_points = str(_previous_points(snapshot.earned, snapshot.prior_anchor))
+
+
+func _load_previous(directory: String, version: int) -> void:
+	var source := SaveStore.new(directory.path_join("idle-v%d" % version), _valid_grid.bind(version), _reject_legacy)
 	var old := source.load_latest()
 	damaged = source.damaged
 	if old.is_empty():
 		return
-	# Carry only validated V2 fields. An extra key from an old writer must
-	# never initialize a V3 cycle, district rank or fractional carry.
-	for key in ["balance", "fraction", "earned", "earned_fraction", "claimed", "unspent",
+	# Copy only fields validated for the outgoing version. All previous
+	# slots remain untouched, including when the first V3.1 write fails.
+	for key in ["balance", "fraction", "earned", "earned_fraction",
 				"centre", "districts", "global_rank", "power_rank", "building_rank",
 				"prestige_unlocked", "goal", "accounted_until", "settled_ranges",
 				"legacy_imported", "settings", "shop"]:
 		state[key] = old[key]
-	# Record which ranks were already bought at V2 prices. New charges
-	# apply only to subsequent purchases, even after many resets.
-	var old_plans: Dictionary = {"income": old.global_rank, "power": old.power_rank}
+	state.claimed = str(old.claimed)
+	state.unspent = str(old.unspent)
+	_migration_from = version
+	if version == 3:
+		state.prior_anchor = old.anchor_earned
+		state.old_plans = old.old_plans
+		state.district_rank = old.district_rank
+		# Thirds of a millisecond for S=3 require three times as many
+		# subdivisions. The phase and monetary value are unchanged.
+		state.carry = old.carry * 3
+		state.earned_carry = old.earned_carry * 3
+		for id in ids:
+			var cycle: Dictionary = old.cycles[id]
+			state.cycles[id] = {"phase": cycle.phase, "bank": Money.mul(cycle.bank, 3)}
+	else:
+		for id in ids:
+			_migration_rate = Money.add(_migration_rate, v3_income(id))
+	# The two cumulative rank ledgers let validation price each historical
+	# plan under the rules in force at the time of its purchase.
+	var bought: Dictionary = {"income": old.global_rank, "power": old.power_rank}
 	for id in ids:
 		if old.building_rank[id] > 0:
-			old_plans[id] = old.building_rank[id]
-	state.old_plans = old_plans
-	# Until the atomic upgrade succeeds, show exactly the old entitlement.
-	# resume() anchors the final snapshot after settling any V2 interval.
-	state.anchor_earned = state.earned
-	state.anchor_points = _v2_points(state.earned)
-	_migration_from = 2
-	_migration_rate = rate()
+			bought[id] = old.building_rank[id]
+	if version == 2:
+		state.old_plans = bought.duplicate()
+	else:
+		bought.merge(old.district_rank)
+	state.v3_plans = bought
+	# Show the pre-settlement entitlement if an interrupted migration
+	# leaves the old state displayed. The final anchor is committed below.
+	_anchor(state)
 
 
 func _load_v1(directory: String) -> void:
@@ -179,11 +212,11 @@ func upgrade_centre(now: int) -> bool:
 func reset(now: int) -> bool:
 	tick(now)
 	var award := pending()
-	if not state.prestige_unlocked or award <= 0:
+	if not state.prestige_unlocked or award == "0":
 		return false
 	var candidate := state.duplicate(true)
-	candidate.claimed += award
-	candidate.unspent += award
+	candidate.claimed = Money.add(candidate.claimed, award)
+	candidate.unspent = Money.add(candidate.unspent, award)
 	candidate.centre = int(data.centre.start_level)
 	candidate.balance = "0"
 	candidate.fraction = 0
@@ -197,10 +230,10 @@ func reset(now: int) -> bool:
 func buy_plan(key: String, now: int) -> bool:
 	tick(now)
 	var cost := plan_cost(key)
-	if cost <= 0 or state.unspent < cost:
+	if cost == "0" or Money.cmp(state.unspent, cost) < 0:
 		return false
 	var candidate := state.duplicate(true)
-	candidate.unspent -= cost
+	candidate.unspent = Money.sub(candidate.unspent, cost)
 	match key:
 		"income": candidate.global_rank += 1
 		"power": candidate.power_rank += 1
@@ -209,14 +242,14 @@ func buy_plan(key: String, now: int) -> bool:
 				candidate.district_rank[key] += 1
 			else:
 				candidate.building_rank[key] += 1
-	if candidate.goal == key and _plan_cost(candidate, key) == 0:
+	if candidate.goal == key and _plan_cost(candidate, key) == "0":
 		candidate.goal = ""
 	return _commit(candidate)
 
 
 func pick_plan(key: String, now: int) -> bool:
 	tick(now)
-	if key != "" and plan_cost(key) == 0:
+	if key != "" and plan_cost(key) == "0":
 		return false
 	var candidate := state.duplicate(true)
 	candidate.goal = key
@@ -266,28 +299,28 @@ func _credit(snapshot: Dictionary, amount: String, eligible := true) -> String:
 		return "0"
 	var split := Money.divmod_small(amount, CREDIT_UNITS)
 	var gain: String = split[0]
-	var fraction: int = snapshot.fraction * PHASE_UNITS + snapshot.carry + split[1]
+	var fraction: int = snapshot.fraction * SUBUNITS + snapshot.carry + split[1]
 	if fraction >= CREDIT_UNITS:
 		fraction -= CREDIT_UNITS
 		gain = Money.add(gain, "1")
 	@warning_ignore("integer_division")
-	snapshot.fraction = fraction / PHASE_UNITS
-	snapshot.carry = fraction % PHASE_UNITS
+	snapshot.fraction = fraction / SUBUNITS
+	snapshot.carry = fraction % SUBUNITS
 	snapshot.balance = Money.add(snapshot.balance, gain)
 	if eligible:
 		var produced: String = split[0]
-		fraction = snapshot.earned_fraction * PHASE_UNITS + snapshot.earned_carry + split[1]
+		fraction = snapshot.earned_fraction * SUBUNITS + snapshot.earned_carry + split[1]
 		if fraction >= CREDIT_UNITS:
 			fraction -= CREDIT_UNITS
 			produced = Money.add(produced, "1")
 		@warning_ignore("integer_division")
-		snapshot.earned_fraction = fraction / PHASE_UNITS
-		snapshot.earned_carry = fraction % PHASE_UNITS
+		snapshot.earned_fraction = fraction / SUBUNITS
+		snapshot.earned_carry = fraction % SUBUNITS
 		snapshot.earned = Money.add(snapshot.earned, produced)
 	return gain
 
 
-func _produce(snapshot: Dictionary, milliseconds: int, live := false) -> String:
+func _produce(snapshot: Dictionary, milliseconds: int, live := false, previous := false) -> String:
 	if milliseconds <= 0:
 		return "0"
 	var paid := "0"
@@ -295,19 +328,23 @@ func _produce(snapshot: Dictionary, milliseconds: int, live := false) -> String:
 	for id in ids:
 		if level(id) == 0:
 			continue
-		var duration := cycle_ms(id)
+		var duration := v3_cycle_ms(id) * 3 if previous else cycle_ticks(id)
 		var cycle: Dictionary = snapshot.cycles[id]
-		var average := income(id)
+		var average := v3_income(id) if previous else income(id)
+		# Durations are in thirds of a millisecond. A whole duration in
+		# milliseconds is exactly three cycles, so taking this modulus
+		# removes only complete cycles, even for a 4/3-second period.
+		assert(SUBUNITS % duration == 0)
 		@warning_ignore("integer_division")
-		var delta := (milliseconds % duration) * (PHASE_UNITS / duration)
+		var delta := (milliseconds % duration) * (SUBUNITS / duration)
 		var phase: int = cycle.phase + delta
 		cycle.phase = phase % PHASE_UNITS
 		# Value at this rate for the elapsed interval, before any upgrades.
 		# Only crossed boundaries release money. All full cycles are paid
 		# with a single operation, even if the player was away for hours.
-		var accrued := Money.mul(Money.mul(average, milliseconds), PHASE_UNITS)
+		var accrued := Money.mul(Money.mul(average, milliseconds), SUBUNITS)
 		var bank := Money.add(cycle.bank, accrued)
-		if milliseconds < duration and phase < PHASE_UNITS:
+		if milliseconds * 3 < duration and phase < PHASE_UNITS:
 			cycle.bank = bank
 			continue
 		var tail := Money.mul(average, cycle.phase * duration)
@@ -370,15 +407,13 @@ func resume(now: int) -> bool:
 	if not migrating and candidate.accounted_until == state.accounted_until:
 		return false
 	var gain: String
-	if migrating:
-		# Close the old interval once under its outgoing continuous rule.
-		# Begin with empty V3 production banks, never a free cycle.
-		gain = _credit(candidate, Money.mul(_migration_rate, elapsed * PHASE_UNITS), _migration_from == 2)
-		if _migration_from == 2:
-			candidate.anchor_earned = candidate.earned
-			candidate.anchor_points = _v2_points(candidate.earned)
+	if _migration_from in [1, 2]:
+		# Only V1 and V2 used continuous production.
+		gain = _credit(candidate, Money.mul(_migration_rate, elapsed * SUBUNITS), _migration_from == 2)
 	else:
-		gain = _produce(candidate, elapsed)
+		gain = _produce(candidate, elapsed, false, _migration_from == 3)
+	if migrating:
+		_anchor(candidate)
 	# Never show or spend an award until its interval is durable too.
 	if not _commit(candidate):
 		_pending_resume = _last_tick
@@ -441,13 +476,11 @@ func _reject_legacy(_snapshot: Dictionary, _version: int) -> Dictionary:
 	return {}
 
 
-func _valid_v2(snapshot: Dictionary) -> bool:
-	return snapshot.get("idle_version") == 2 and _valid_grid(snapshot, true)
-
-
 func _valid_snapshot(snapshot: Dictionary) -> bool:
-	if snapshot.get("idle_version") != VERSION or not _valid_grid(snapshot, false):
-		return false
+	return _valid_grid(snapshot, VERSION)
+
+
+func _valid_cycles(snapshot: Dictionary, version: int) -> bool:
 	if not snapshot.get("cycles") is Dictionary or snapshot.cycles.size() != ids.size():
 		return false
 	for id in ids:
@@ -456,67 +489,125 @@ func _valid_snapshot(snapshot: Dictionary) -> bool:
 			return false
 		if (cycle.phase == 0) != (cycle.bank == "0") or (cycle.phase > 0 and not _levels(snapshot, id)[id]):
 			return false
-	return _bounded(snapshot.get("carry"), PHASE_UNITS - 1) and _bounded(snapshot.get("earned_carry"), PHASE_UNITS - 1)
+	var units := PHASE_UNITS if version == 3 else SUBUNITS
+	return _bounded(snapshot.get("carry"), units - 1) and _bounded(snapshot.get("earned_carry"), units - 1)
 
 
-func _valid_grid(snapshot: Dictionary, v2: bool) -> bool:
-	if not _valid_common(snapshot) or not Money.valid(snapshot.get("balance")) or not Money.valid(snapshot.get("earned")):
+func _valid_points(snapshot: Dictionary, version: int) -> bool:
+	if version == 2:
+		return _bounded(snapshot.get("claimed"), _v2_points(snapshot.earned)) and _bounded(snapshot.get("unspent"), snapshot.claimed)
+	if not Money.valid(snapshot.get("anchor_earned")) or Money.cmp(snapshot.anchor_earned, snapshot.earned) > 0:
+		return false
+	if not snapshot.get("old_plans") is Dictionary or not snapshot.get("district_rank") is Dictionary:
+		return false
+	if version == 3:
+		if not snapshot.get("anchor_points") is int or snapshot.anchor_points != _v2_points(snapshot.anchor_earned):
+			return false
+		var earned := _previous_points(snapshot.earned, snapshot.anchor_earned)
+		return _bounded(snapshot.get("claimed"), earned) and _bounded(snapshot.get("unspent"), snapshot.claimed)
+	if not snapshot.get("v3_plans") is Dictionary or not snapshot.get("prior_anchor") is String:
+		return false
+	if snapshot.prior_anchor != "" and (not Money.valid(snapshot.prior_anchor) or Money.cmp(snapshot.prior_anchor, snapshot.anchor_earned) > 0):
+		return false
+	if not Money.valid(snapshot.get("anchor_points")) or not Money.valid(snapshot.get("claimed")) or not Money.valid(snapshot.get("unspent")):
+		return false
+	if snapshot.anchor_points != str(_previous_points(snapshot.anchor_earned, snapshot.prior_anchor)):
+		return false
+	return Money.cmp(snapshot.unspent, snapshot.claimed) <= 0 and Money.cmp(snapshot.claimed, _entitlement(snapshot)) <= 0
+
+
+# Cumulative spend under V3, before accounting for any V2 ranks.
+# Closed sums keep malformed or very large ranks away from unbounded loops.
+func _v3_total(key: String, rank: int) -> String:
+	if rank == 0:
+		return "0"
+	var rules: Dictionary = data.v3_prestige
+	if key == "power":
+		return str(int(rules.power_perk_price))
+	if key in _businesses:
+		return str(int(rules.building_prices[_businesses[key].district]))
+	var n := str(rank)
+	var product := Money.mul_big(n, Money.add(n, "1"))
+	var squares: String = Money.divmod_small(Money.mul_big(product, Money.add(Money.mul(n, 2), "1")), 6)[0]
+	if key == "income":
+		# V3 global rank j cost j × (j+2).
+		return Money.add(squares, product)
+	return Money.mul(squares, int(rules.district_bases[key]))
+
+
+func _v2_total(key: String, rank: int) -> String:
+	var rules: Dictionary = data.v2_prestige
+	if key == "income":
+		var total := 0
+		for i in rank:
+			total += int(rules.global_income_rank_prices[i])
+		return str(total)
+	return str(int(rules.power_perk_price if key == "power" else rules.per_building_income_perk_price))
+
+
+func _valid_spending(snapshot: Dictionary, version: int) -> bool:
+	var ranks: Dictionary = snapshot.building_rank.duplicate()
+	ranks.income = snapshot.global_rank
+	ranks.power = snapshot.power_rank
+	if version != 2:
+		if snapshot.district_rank.size() != data.prestige.district_bases.size():
+			return false
+		for region in data.prestige.district_bases:
+			if not snapshot.district_rank.has(region):
+				return false
+			ranks[region] = snapshot.district_rank[region]
+	var old: Dictionary = ranks if version == 2 else snapshot.old_plans
+	var carried: Dictionary = snapshot.v3_plans if version == VERSION else ranks
+	var claimed := str(snapshot.claimed)
+	var past := "0"
+	var current := "0"
+	for key in ranks:
+		var rank: Variant = ranks[key]
+		if not rank is int or rank < 0:
+			return false
+		var previous: Variant = carried.get(key, 0)
+		if not _bounded(previous, rank):
+			return false
+		var original: Variant = old.get(key, 0)
+		if not _bounded(original, previous):
+			return false
+		if original and (key in data.prestige.district_bases or (key == "income" and original > data.v2_prestige.global_income_rank_prices.size())):
+			return false
+		if not rank:
+			continue
+		if original:
+			past = Money.add(past, _v2_total(key, original))
+		if previous > original:
+			past = Money.add(past, Money.sub(_v3_total(key, previous), _v3_total(key, original)))
+		if rank > previous:
+			# Each price at least doubles. Reject impossible ranks before
+			# expanding powers of two, with a bound derived from real H.
+			if rank > 4 * claimed.length():
+				return false
+			var base := _first_cost(key)
+			current = Money.add(current, Money.sub(Money.twice(base, rank), Money.twice(base, previous)))
+	if version == VERSION and Money.cmp(past, snapshot.anchor_points) > 0:
+		return false
+	return Money.add(past, current) == Money.sub(claimed, str(snapshot.unspent))
+
+
+func _valid_grid(snapshot: Dictionary, version: int) -> bool:
+	if snapshot.get("idle_version") != version or not _valid_common(snapshot):
+		return false
+	if not Money.valid(snapshot.get("balance")) or not Money.valid(snapshot.get("earned")):
 		return false
 	if not _bounded(snapshot.get("fraction"), 999) or not _bounded(snapshot.get("earned_fraction"), 999):
 		return false
-	var plans: Dictionary = data.prestige
-	var legacy: Dictionary = data.v2_prestige
-	var frozen := {}
-	var entitlement: int
-	if v2:
-		entitlement = _v2_points(snapshot.earned)
-	else:
-		if not Money.valid(snapshot.get("anchor_earned")) or Money.cmp(snapshot.anchor_earned, snapshot.earned) > 0:
-			return false
-		if not snapshot.get("anchor_points") is int or snapshot.anchor_points != _v2_points(snapshot.anchor_earned):
-			return false
-		if not snapshot.get("old_plans") is Dictionary or not snapshot.get("district_rank") is Dictionary:
-			return false
-		frozen = snapshot.old_plans
-		entitlement = _entitlement(snapshot)
-	if not _bounded(snapshot.get("claimed"), entitlement) or not _bounded(snapshot.get("unspent"), snapshot.claimed):
+	if not _valid_points(snapshot, version):
 		return false
 	if not _bounded(snapshot.get("centre"), data.centre.ordinary_next_upgrade_prices.size()):
 		return false
-	if not _bounded(snapshot.get("global_rank"), legacy.global_income_rank_prices.size() if v2 else snapshot.claimed):
-		return false
-	if not _bounded(snapshot.get("power_rank"), int(plans.power_perk_max_rank)):
+	if not snapshot.get("global_rank") is int or not _bounded(snapshot.get("power_rank"), int(data.prestige.power_perk_max_rank)):
 		return false
 	if not snapshot.get("building_rank") is Dictionary or snapshot.building_rank.size() != ids.size():
 		return false
 	if not snapshot.get("districts") is Dictionary or not snapshot.get("prestige_unlocked") is bool:
 		return false
-	# Validate old purchases against their original prices. Only subsequent
-	# ranks cost V3 points, including when the previous global rank was 3.
-	if not _bounded(frozen.get("income", 0), mini(snapshot.global_rank, legacy.global_income_rank_prices.size())):
-		return false
-	if not _bounded(frozen.get("power", 0), snapshot.power_rank):
-		return false
-	var spent := 0
-	if snapshot.power_rank:
-		spent += int(legacy.power_perk_price if v2 or frozen.get("power", 0) else plans.power_perk_price)
-	for rank in range(snapshot.global_rank):
-		if v2 or rank < frozen.get("income", 0):
-			spent += int(legacy.global_income_rank_prices[rank])
-		else:
-			spent += (rank + 1) * (rank + int(plans.global_first_price))
-		if spent > snapshot.claimed:
-			return false
-	if not v2:
-		if snapshot.district_rank.size() != plans.district_bases.size():
-			return false
-		for region in plans.district_bases:
-			if not _bounded(snapshot.district_rank.get(region), snapshot.claimed):
-				return false
-			for rank in range(1, snapshot.district_rank[region] + 1):
-				spent += int(plans.district_bases[region]) * rank * rank
-				if spent > snapshot.claimed:
-					return false
 	var count := 0
 	var load := 0
 	var seen := {}
@@ -527,35 +618,39 @@ func _valid_grid(snapshot: Dictionary, v2: bool) -> bool:
 			return false
 		seen[district] = seen.get(district, 0) + 1
 		var value: Variant = saved.levels.get(id)
-		if not value is int or value < 0 or (v2 and value > int(data.parameters.physical_final_level)):
+		if not value is int or value < 0 or (version == 2 and value > int(data.parameters.physical_final_level)):
 			return false
 		if value > 0:
 			if ids[count] != id:
 				return false
 			count += 1
 			load += power(id)
-		if not _bounded(snapshot.building_rank.get(id), int(plans.per_building_income_perk_max_rank)):
+		if not _bounded(snapshot.building_rank.get(id), int(data.prestige.per_building_income_perk_max_rank)):
 			return false
-		if not _bounded(frozen.get(id, 0), snapshot.building_rank[id]):
-			return false
-		if snapshot.building_rank[id]:
-			spent += int(legacy.per_building_income_perk_price if v2 or frozen.get(id, 0) else plans.building_prices[district])
 	if snapshot.districts.size() != seen.size():
 		return false
 	for district in seen:
 		if snapshot.districts[district].levels.size() != seen[district]:
 			return false
-	if load > _capacity(snapshot.centre, snapshot.power_rank) or spent != snapshot.claimed - snapshot.unspent:
+	if load > _capacity(snapshot.centre, snapshot.power_rank) or not _valid_spending(snapshot, version):
 		return false
-	if snapshot.prestige_unlocked != (snapshot.claimed > 0 or count >= int(plans.unlock_connected_buildings)):
+	var claimed := str(snapshot.claimed) != "0"
+	if snapshot.prestige_unlocked != (claimed or count >= int(data.prestige.unlock_connected_buildings)):
 		return false
-	if snapshot.claimed > 0 and count == 0:
+	if claimed and count == 0:
 		return false
 	if not snapshot.get("goal") is String:
 		return false
-	if v2 and plans.district_bases.has(snapshot.goal):
+	if version == 2:
+		# V2 had no district ranks and its last global rank was final.
+		if snapshot.goal == "income":
+			return snapshot.global_rank < data.v2_prestige.global_income_rank_prices.size()
+		if snapshot.goal == "power":
+			return snapshot.power_rank == 0
+		return snapshot.goal == "" or snapshot.building_rank.get(snapshot.goal, -1) == 0
+	if snapshot.goal != "" and _plan_cost(snapshot, snapshot.goal) == "0":
 		return false
-	return snapshot.goal == "" or _plan_cost(snapshot, snapshot.goal) > 0
+	return _valid_cycles(snapshot, version)
 
 
 func _valid_v1(snapshot: Dictionary) -> bool:
