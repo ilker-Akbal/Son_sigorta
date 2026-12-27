@@ -88,13 +88,15 @@ export async function attachReview({env, build, source, get, write}) {
     check(image.attributes.assetDeliveryState?.state === "COMPLETE" &&
           (!image.attributes.sourceFileChecksum || image.attributes.sourceFileChecksum.toLowerCase() === digest),
           "Apple screenshot state is not verified. Check apple-status.");
-    // Keep newer owner-entered review instructions. Only replace an empty
-    // note or a note explicitly saying that the screenshot is pending.
+    // A pending-image phrase in a longer owner note must not erase their instructions.
     const fresh = (await get("/v2/inAppPurchases/" + id)).data;
     check(fresh.attributes.productId === sku, "Unexpected IAP after upload.");
     const current = (fresh.attributes.reviewNote || "").trim();
-    if (current && !/screenshot (will be|pending)|görseli (eklenecek|bekleniyor)/iu.test(current)) {
-        console.log(sku, "review screenshot COMPLETE, preserved existing note", fresh.attributes.state);
+    const placeholder = /^(?:(?:review )?screenshot (?:will be (?:added|uploaded)|pending)|(?:inceleme )?görseli (?:eklenecek|bekleniyor))[.!]?$/iu;
+    if (current && !placeholder.test(current)) {
+        console.log(sku, "review screenshot COMPLETE, preserved existing note", fresh.attributes.state,
+            "restore instructions", /restore|geri yükle/iu.test(current),
+            "possible pending reference", /screenshot (will be|pending)|görseli (eklenecek|bekleniyor)/iu.test(current));
         return;
     }
     const updated = (await write("/v2/inAppPurchases/" + id, "PATCH", {

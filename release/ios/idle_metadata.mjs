@@ -257,8 +257,17 @@ async function place(api, context, row, photos, write) {
             p.attributes.state === "PARENT_PREPARE_FOR_SUBMISSION" &&
             expected[i] && p.relationships.image.data.id === expected[i].id), "Preserving existing or unverified screenshots");
     }
-    const existing = await read();
-    validate(existing);
+    async function readReady(minimum = 0) {
+        let rows = await read();
+        for (let i = 0; i < 12 && (rows.length < minimum ||
+                rows.some(p => p.attributes.state === "ASSET_PROCESSING")); ++i) {
+            await delay(2000);
+            rows = await read();
+        }
+        validate(rows);
+        return rows;
+    }
+    const existing = await readReady();
     console.log(row.attributes.locale, "verified screenshots", existing.length, "of", photos.length);
     if (!write) return;
     for (const image of expected.slice(existing.length)) {
@@ -266,8 +275,7 @@ async function place(api, context, row, photos, write) {
             attributes: {placementType, placementGroup: context.placementGroup},
             relationships: {image: relation(image), appStoreVersionLocalization: relation(row)}});
     }
-    const confirmed = await read();
-    validate(confirmed);
+    const confirmed = await readReady(photos.length);
     requireThat(confirmed.length === photos.length, "Screenshot placement incomplete");
     console.log(row.attributes.locale, "confirmed draft iPhone screenshots", confirmed.length);
 }
