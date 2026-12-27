@@ -2,6 +2,7 @@
 // owns an outstanding reward: its identifiers are captured before presentation.
 #import <GoogleMobileAds/GoogleMobileAds.h>
 #import <UserMessagingPlatform/UserMessagingPlatform.h>
+#import <AppTrackingTransparency/AppTrackingTransparency.h>
 
 #if TARGET_OS_SIMULATOR && defined(SON_PRODUCTION_ADS)
 #error Simulator accepts test units only
@@ -62,6 +63,12 @@ static void trace(NSString *line) {
     BOOL _dirty;
     BOOL _started;
     BOOL _consenting;
+    BOOL _updatingConsent;
+    BOOL _consentReady;
+    BOOL _requestingTracking;
+    BOOL _trackingDismissed;
+    BOOL _trackingRetry;
+    BOOL _initializing;
     BOOL _initialized;
     BOOL _wantsBanner;
     BOOL _hasBanner;
@@ -71,6 +78,7 @@ static void trace(NSString *line) {
     GADBannerView *_banner;
     CGFloat _width;
     NSInteger _generation;
+    ATTrackingManagerAuthorizationStatus _trackingStatus;
     NSMutableDictionary *_loaded;
     NSMutableSet *_loading;
     NSDictionary *_current;
@@ -127,7 +135,7 @@ static void trace(NSString *line) {
     trace([NSString stringWithFormat:@"%@ %@", type, details[@"placement"] ?: @""]);
 }
 
-- (BOOL)busy { return _consenting || _presenting || _bannerOverlay || _purchasing; }
+- (BOOL)busy { return _consenting || _requestingTracking || _presenting || _bannerOverlay || _purchasing; }
 
 - (BOOL)setPurchasing:(BOOL)enabled {
     if (enabled && [self busy]) return NO;
@@ -149,18 +157,68 @@ static void trace(NSString *line) {
 #endif
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(activated:)
         name:UIApplicationDidBecomeActiveNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(resigned:)
+        name:UIApplicationWillResignActiveNotification object:nil];
     [self updateConsent];
 }
 
 - (void)activated:(NSNotification *)notification {
-    [self refreshBanner];
+    if (!_requestingTracking) _trackingDismissed = NO;
+    [self syncTrackingStatus];
+    if (_consentReady && !_updatingConsent && !_consenting && !_requestingTracking) [self applyConsent];
+}
+
+- (void)invalidateAds {
+    _generation++;
+    [_loaded removeAllObjects];
+    [_loading removeAllObjects];
+    if (_bannerOverlay) {
+        _bannerOverlay = NO;
+        [self send:@"closed" details:@{@"placement":@"banner"}];
+    }
+    [self removeBanner];
+}
+
+- (void)resigned:(NSNotification *)notification {
+    // Stop banner refresh and discard cached creatives before Settings can
+    // change ATT. An already earned reward keeps its original local receipt.
+    [self invalidateAds];
+}
+
+- (void)syncTrackingStatus {
+    ATTrackingManagerAuthorizationStatus status = ATTrackingManager.trackingAuthorizationStatus;
+    if (_trackingStatus == status) return;
+    BOOL revoked = _trackingStatus == ATTrackingManagerAuthorizationStatusAuthorized &&
+        status != ATTrackingManagerAuthorizationStatusAuthorized;
+    _trackingStatus = status;
+    [self invalidateAds];
+    if (revoked && _presenting) {
+        // An ad opened before a trip to Settings must not resume with the old
+        // permission. Do not discard any reward already written to the mailbox.
+        id<GADFullScreenPresentingAd> ad = _presenting;
+        ad.fullScreenContentDelegate = nil;
+        [root() dismissViewControllerAnimated:NO completion:nil];
+        [self end:ad result:@"closed"];
+    }
+    NSString *name = @"pending";
+    if (status == ATTrackingManagerAuthorizationStatusAuthorized) name = @"authorized";
+    else if (status == ATTrackingManagerAuthorizationStatusDenied) name = @"denied";
+    else if (status == ATTrackingManagerAuthorizationStatusRestricted) name = @"restricted";
+    trace([@"ATT settled " stringByAppendingString:name]);
 }
 
 - (void)updateConsent {
+    if (_updatingConsent) return;
+    _updatingConsent = YES;
+    _consentReady = NO;
     [UMPConsentInformation.sharedInstance requestConsentInfoUpdateWithParameters:[UMPRequestParameters new]
         completionHandler:^(NSError *error) {
+            self->_updatingConsent = NO;
             if (error) {
                 trace([NSString stringWithFormat:@"UMP error %ld", (long)error.code]);
+                // UMP may retain a valid previous decision after a network
+                // failure. canRequestAds remains the authority for that case.
+                self->_consentReady = YES;
                 [self applyConsent];
                 if (!UMPConsentInformation.sharedInstance.canRequestAds)
                     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 90 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
@@ -168,6 +226,7 @@ static void trace(NSString *line) {
                     });
                 return;
             }
+            self->_consentReady = NO;
             [self consentForm:NO];
         }];
 }
@@ -182,21 +241,55 @@ static void trace(NSString *line) {
         return;
     }
     _consenting = YES;
+    _consentReady = NO;
+    if (options) [self invalidateAds];
     [self refreshBanner];
     [self send:@"opened" details:@{@"placement":@"privacy"}];
     void (^finished)(NSError *) = ^(NSError *error) {
         self->_consenting = NO;
+        self->_consentReady = YES;
         [self send:error ? @"failed" : @"closed" details:@{@"placement":@"privacy"}];
-        if (options) {
-            self->_generation++;
-            [self->_loaded removeAllObjects];
-            [self->_loading removeAllObjects];
-            [self removeBanner];
-        }
         [self applyConsent];
     };
     if (options) [UMPConsentForm presentPrivacyOptionsFormFromViewController:vc completionHandler:finished];
     else [UMPConsentForm loadAndPresentIfRequiredFromViewController:vc completionHandler:finished];
+}
+
+- (BOOL)trackingDecisionReady {
+    [self syncTrackingStatus];
+    if (_requestingTracking) return NO;
+    if (_trackingStatus != ATTrackingManagerAuthorizationStatusNotDetermined) return YES;
+    if (_trackingDismissed) return NO;
+    // UMP can present ATT itself if an IDFA message is configured. This fallback
+    // runs only after its completion, so two permission prompts cannot overlap.
+    if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return NO;
+    UIViewController *vc = root();
+    if (!vc || vc.presentedViewController || [self busy]) {
+        if (!_trackingRetry) {
+            _trackingRetry = YES;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                self->_trackingRetry = NO;
+                if (self->_consentReady) [self applyConsent];
+            });
+        }
+        return NO;
+    }
+    _requestingTracking = YES;
+    [self refreshBanner];
+    [self send:@"opened" details:@{@"placement":@"privacy"}];
+    trace(@"ATT request");
+    [ATTrackingManager requestTrackingAuthorizationWithCompletionHandler:^(ATTrackingManagerAuthorizationStatus status) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_requestingTracking = NO;
+            // A system interruption can leave ATT unresolved. Keep the game
+            // open without immediately presenting the same prompt again.
+            self->_trackingDismissed = ATTrackingManager.trackingAuthorizationStatus == ATTrackingManagerAuthorizationStatusNotDetermined;
+            [self syncTrackingStatus];
+            [self send:@"closed" details:@{@"placement":@"privacy"}];
+            [self applyConsent];
+        });
+    }];
+    return NO;
 }
 
 - (void)applyConsent {
@@ -204,20 +297,37 @@ static void trace(NSString *line) {
     BOOL required = info.privacyOptionsRequirementStatus == UMPPrivacyOptionsRequirementStatusRequired;
     [self send:@"consent" details:@{@"required":@(required)}];
     trace([NSString stringWithFormat:@"UMP canRequestAds=%d", info.canRequestAds]);
-    if (!info.canRequestAds) return;
+    if (!_consentReady || _updatingConsent || _consenting) return;
+    if (!info.canRequestAds) { [self invalidateAds]; return; }
+    if (![self trackingDecisionReady] ||
+        UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
     if (_initialized) { [self preload]; return; }
+    if (_initializing) return;
+    _initializing = YES;
     GADMobileAds *ads = GADMobileAds.sharedInstance;
     ads.requestConfiguration.publisherPrivacyPersonalizationState = GADPublisherPrivacyPersonalizationStateDisabled;
     [ads.requestConfiguration setPublisherFirstPartyIDEnabled:NO];
     ads.requestConfiguration.coarseLocationCollectionEnabled = NO;
     ads.requestConfiguration.maxAdContentRating = GADMaxAdContentRatingGeneral;
+    // Google supports ads after an ATT denial without sending IDFA. Keep the
+    // same non-personalized, first-party-ID-disabled configuration in both
+    // paths; rewarded gameplay is never conditional on accepting tracking.
+    // https://developers.google.com/admob/ios/privacy/idfa
+    trace(@"GMA start");
     [ads startWithCompletionHandler:^(GADInitializationStatus *status) {
+        self->_initializing = NO;
         self->_initialized = YES;
         [self preload];
     }];
 }
 
-- (BOOL)allowed { return _initialized && !_consenting && UMPConsentInformation.sharedInstance.canRequestAds; }
+- (BOOL)allowed {
+    ATTrackingManagerAuthorizationStatus status = ATTrackingManager.trackingAuthorizationStatus;
+    return _initialized && _consentReady && !_updatingConsent && !_consenting && !_requestingTracking &&
+        UIApplication.sharedApplication.applicationState == UIApplicationStateActive &&
+        status != ATTrackingManagerAuthorizationStatusNotDetermined && status == _trackingStatus &&
+        UMPConsentInformation.sharedInstance.canRequestAds;
+}
 
 - (void)preload {
     [self refreshBanner];

@@ -16,6 +16,41 @@ DEPENDENCIES = {
     "UserMessagingPlatform": ("googleusermessagingplatformios-spm-3.1.0", "90fe6bf3b0f4ce0d0199628c0871de58b6f673375148b98d52348aecc86db231"),
 }
 APP_ID = "ca-app-pub-6107626869594815~5321381801"
+TRACKING_DESCRIPTIONS = {
+    "en": "Your device identifier is used by advertising partners to deliver and measure ads. You can keep playing without allowing tracking.",
+    "tr": "Cihaz kimliğin, reklam ortakları tarafından reklamları sunmak ve ölçmek için kullanılır. İzin vermesen de oynamaya devam edebilirsin.",
+}
+
+
+def localize_tracking_description(project):
+    # Xcode copies a localized InfoPlist.strings variant group into the app
+    # before signing. Keep these resources separate from Godot's generated text.
+    path = project / "SonSigorta.xcodeproj/project.pbxproj"
+    text = path.read_text(encoding="utf-8")
+    identifiers = {name: sha256(("SonSigorta.ATT." + name).encode()).hexdigest()[:24].upper()
+                   for name in ("build", "group", "en", "tr")}
+    for locale, description in TRACKING_DESCRIPTIONS.items():
+        output = project / f"SonSigorta/Privacy/{locale}.lproj/InfoPlist.strings"
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(plistlib.dumps({"NSUserTrackingUsageDescription": description}))
+    marker = "/* Son Sigorta ATT localization */"
+    if marker in text:
+        return
+    if any(identifier in text for identifier in identifiers.values()):
+        raise ValueError("ATT resource identifier collision")
+    resources = list(re.finditer(r"isa = PBXResourcesBuildPhase;[\s\S]*?files = \(\s*", text))
+    if len(resources) != 1 or text.count("objects = {") != 1:
+        raise ValueError("Expected one app resources phase for ATT localization")
+    position = resources[0].end()
+    text = text[:position] + identifiers["build"] + " " + marker + ",\n\t\t\t\t" + text[position:]
+    objects = [
+        f'\t\t{identifiers["build"]} = {{isa = PBXBuildFile; fileRef = {identifiers["group"]}; }};',
+        f'\t\t{identifiers["group"]} = {{isa = PBXVariantGroup; children = ({identifiers["en"]}, {identifiers["tr"]},); name = InfoPlist.strings; sourceTree = "<group>"; }};',
+    ]
+    for locale in TRACKING_DESCRIPTIONS:
+        objects.append(f'\t\t{identifiers[locale]} = {{isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = {locale}; path = "SonSigorta/Privacy/{locale}.lproj/InfoPlist.strings"; sourceTree = SOURCE_ROOT; }};')
+    text = text.replace("objects = {", "objects = {\n" + "\n".join(objects), 1)
+    path.write_text(text, encoding="utf-8")
 
 
 def fetch(name, destination, simulator):
@@ -69,6 +104,9 @@ def configure(project, frameworks, production):
                row["NSPrivacyCollectedDataType"] == "NSPrivacyCollectedDataTypeDeviceID"
                for row in privacy["NSPrivacyCollectedDataTypes"]):
         raise ValueError("Google DeviceID declaration missing from the assembled manifest")
+    # Authorized ATT users can supply IDFA to Google's advertising SDK. Keep
+    # the app-level declaration consistent with the retained DeviceID record.
+    privacy["NSPrivacyTracking"] = True
     manifest_path.write_bytes(plistlib.dumps(privacy))
     path = project / "SonSigorta/SonSigorta-Info.plist"
     info = plistlib.loads(path.read_bytes())
@@ -77,14 +115,17 @@ def configure(project, frameworks, production):
     if "cstr6suwn9.skadnetwork" not in ids or any(not re.fullmatch(r"[a-z0-9]{10}\.skadnetwork", value) for value in ids):
         raise ValueError("Invalid SKAdNetwork list")
     info.update(GADApplicationIdentifier=APP_ID, GADDelayAppMeasurementInit=True,
+                NSUserTrackingUsageDescription=TRACKING_DESCRIPTIONS["en"],
                 SonAdChannel="production" if production else "google-test",
                 SKAdNetworkItems=[{"SKAdNetworkIdentifier": value} for value in ids])
+    info["CFBundleLocalizations"] = sorted(set(info.get("CFBundleLocalizations", [])) | set(TRACKING_DESCRIPTIONS))
     path.write_bytes(plistlib.dumps(info))
+    localize_tracking_description(project)
 
 
 def compile_adapter(project, sdk, mode):
     simulator = sdk == "iphonesimulator"
-    production = mode == "archive"
+    production = mode in ("archive", "app-store")
     if simulator and production:
         raise ValueError("Production Ads are restricted to distribution archives")
     dest = project / "AdSDK"
