@@ -102,13 +102,16 @@ async function metadata() {
     const page = await get(base + "/appStoreVersions", {
         "filter[platform]": "IOS",
         include: "appStoreVersionLocalizations,appStoreReviewDetail,build",
+        "fields[builds]": "version,processingState",
         "fields[appStoreReviewDetails]": "notes,contactFirstName,contactLastName,contactPhone,contactEmail",
         "fields[appStoreVersionLocalizations]": "locale,description,promotionalText,supportUrl,keywords"
     });
     if (!page.data.length) console.log("No iOS App Store version record.");
     for (const row of page.data) {
+        const selected = related(page, row, "build")[0]?.attributes;
         console.log("App Store", row.attributes.versionString, row.attributes.appVersionState || row.attributes.appStoreState,
-                    "copyright", !!row.attributes.copyright, "build selected", !!row.relationships.build?.data);
+                    "copyright", !!row.attributes.copyright, "build selected", !!row.relationships.build?.data,
+                    "number", selected?.version ?? "unknown", "processing", selected?.processingState ?? "unknown");
         for (const item of related(page, row, "appStoreVersionLocalizations")) {
             const a = item.attributes;
             const sets = await get("/v1/appStoreVersionLocalizations/" + item.id + "/appScreenshotSets", {
