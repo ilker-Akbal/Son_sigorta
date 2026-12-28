@@ -254,12 +254,7 @@ play_phone() {
     xcrun simctl install "$phone" "$app"
     container="$(xcrun simctl get_app_container "$phone" "$bundle" data)"
     trace_file="$container/Library/Caches/son-ads-events.txt"
-    method=testFreshIdle
-    if preview_scope; then
-        method=testPreviewSeed
-        echo "Store preview only. Published UMP refusal is a separate full acceptance check." >> "$GITHUB_STEP_SUMMARY"
-    fi
-    if ! ui_test "$phone" "$label" "$method"; then
+    if ! ui_test "$phone" "$label" testFreshIdle; then
         if [[ -e "$trace_file" ]]; then
             cp "$trace_file" "$results/ads-fresh-failed.txt" || true
         fi
@@ -270,7 +265,7 @@ play_phone() {
         return 1
     fi
     save_proof "$phone" connected | tee "$results/connected.txt"
-    pngs "$label" "$method" "$width" "$height" "$results" fresh-tr connected-tr
+    pngs "$label" testFreshIdle "$width" "$height" "$results" fresh-tr connected-tr
     if preview_scope; then
         echo "Preview run only. The fresh connection initialized a disposable save. Resume and reward not retested."
     else

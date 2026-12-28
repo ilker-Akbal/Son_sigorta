@@ -45,7 +45,8 @@ private struct GameScreen {
         let controls = frame.words.filter { (0.40...0.98).contains($0.y) }
         for (refusal, options) in [
             ("Do not consent", "Manage options"),
-            ("İzin verme", "Seçenekleri yönet")
+            ("İzin verme", "Seçenekleri yönet"),
+            ("İzin vermeyin", "Seçenekleri yönetin")
         ] {
             let declines = controls.filter { Frame.key($0.text) == Frame.key(refusal) }
             let choices = controls.filter { Frame.key($0.text) == Frame.key(options) }
@@ -209,17 +210,6 @@ final class AcceptanceTests: XCTestCase {
     func testFreshIdle() throws {
         let screen = try launch("tr", freshConsent: true)
         try screen.requirePublishedConsent()
-        try connectFirstBuilding(screen)
-    }
-
-    @MainActor
-    func testPreviewSeed() throws {
-        let screen = try launch("tr", listing: true)
-        try connectFirstBuilding(screen)
-    }
-
-    @MainActor
-    private func connectFirstBuilding(_ screen: GameScreen) throws {
         settle(3)
         let first = try screen.waitFor("elektriği", in: 0.55...0.98, exact: false)
         keep(first, as: "fresh-tr")
