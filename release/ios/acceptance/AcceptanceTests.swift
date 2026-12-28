@@ -41,37 +41,61 @@ private struct GameScreen {
 
     init(app: XCUIApplication) { self.app = app }
 
-    func declineConsentIfPresent() {
-        // The published UMP message is a large web view with both refusal and
-        // preference controls. Never tap an ad, hide the form, or seed consent.
-        for form in app.webViews.allElementsBoundByIndex where form.frame.height > app.frame.height * 0.5 {
-            let buttons = form.buttons.allElementsBoundByIndex
-            let refusal = buttons.first { ["do not consent", "izin verme"].contains(Frame.key($0.label)) }
-            let preferences = buttons.first { ["manage options", "secenekleri yonet"].contains(Frame.key($0.label)) }
-            guard let refusal, preferences != nil, refusal.isHittable else { continue }
-            XCTContext.runActivity(named: "Decline the visible UMP consent form") { activity in
-                let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-                attachment.name = "ump-consent-before-refusal"
-                attachment.lifetime = .keepAlways
-                activity.add(attachment)
+    private func consentControls(_ frame: Frame) -> (refusal: Word, options: Word)? {
+        let controls = frame.words.filter { (0.40...0.98).contains($0.y) }
+        for (refusal, options) in [
+            ("Do not consent", "Manage options"),
+            ("İzin verme", "Seçenekleri yönet")
+        ] {
+            let declines = controls.filter { Frame.key($0.text) == Frame.key(refusal) }
+            let choices = controls.filter { Frame.key($0.text) == Frame.key(options) }
+            // Both labels must be visible together. Do not act on body copy,
+            // an ambiguous duplicate or a lone word that might be ad content.
+            if declines.count == 1 && choices.count == 1 {
+                return (declines[0], choices[0])
             }
-            refusal.tap()
-            let deadline = Date(timeIntervalSinceNow: 8)
-            while form.exists && refusal.isHittable && Date() < deadline {
-                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
-            }
-            guard !form.exists || !refusal.isHittable else { return }
-            privacy.declinedUMP = true
-            print("Declined the native UMP consent form")
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 1))
-            return
         }
+        return nil
+    }
+
+    private func declineConsentIfPresent(_ frame: Frame) throws -> Frame {
+        // Read the displayed form through the same screenshot/Vision path as
+        // the game. Enumerating every WKWebView descendant can stall XCTest.
+        guard let controls = consentControls(frame) else { return frame }
+        XCTContext.runActivity(named: "Decline the visible UMP consent form") { activity in
+            let attachment = XCTAttachment(screenshot: frame.screenshot)
+            attachment.name = "ump-consent-before-refusal"
+            attachment.lifetime = .keepAlways
+            activity.add(attachment)
+        }
+        app.coordinate(withNormalizedOffset: CGVector(dx: controls.refusal.x, dy: controls.refusal.y)).tap()
+
+        let deadline = Date(timeIntervalSinceNow: 30)
+        var current = frame
+        var reads = 0
+        var absentFrames = 0
+        // Require both controls to be absent in two consecutive frames. A
+        // single OCR miss does not establish the first-launch refusal proof.
+        while reads < 2 || Date() < deadline {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
+            current = try captureFrame()
+            reads += 1
+            let refusal = current.find(controls.refusal.text, in: 0.40...0.98)
+            let options = current.find(controls.options.text, in: 0.40...0.98)
+            absentFrames = refusal == nil && options == nil ? absentFrames + 1 : 0
+            if absentFrames == 2 {
+                privacy.declinedUMP = true
+                print("Declined the native UMP consent form")
+                return current
+            }
+        }
+        return current
     }
 
     func requirePublishedConsent() throws {
         let deadline = Date(timeIntervalSinceNow: 60)
         while !privacy.declinedUMP && Date() < deadline {
-            declineConsentIfPresent()
+            _ = try read()
             if !privacy.declinedUMP { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5)) }
         }
         _ = try XCTUnwrap(privacy.declinedUMP ? true : nil,
@@ -95,7 +119,10 @@ private struct GameScreen {
 
     func read() throws -> Frame {
         dismissTrackingIfPresent()
-        declineConsentIfPresent()
+        return try declineConsentIfPresent(captureFrame())
+    }
+
+    private func captureFrame() throws -> Frame {
         let screenshot = XCUIScreen.main.screenshot()
         let image = try XCTUnwrap(screenshot.image.cgImage)
         let ocr = VNRecognizeTextRequest()
@@ -141,7 +168,6 @@ private struct GameScreen {
 
     func tap(x: CGFloat, y: CGFloat) {
         dismissTrackingIfPresent()
-        declineConsentIfPresent()
         app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
     }
 

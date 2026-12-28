@@ -255,6 +255,10 @@ play_phone() {
     container="$(xcrun simctl get_app_container "$phone" "$bundle" data)"
     trace_file="$container/Library/Caches/son-ads-events.txt"
     if ! ui_test "$phone" "$label" testFreshIdle; then
+        if [[ -e "$trace_file" ]]; then
+            cp "$trace_file" "$results/ads-fresh-failed.txt" || true
+        fi
+        xcrun simctl io "$phone" screenshot "$results/fresh-failed.png" || true
         xcrun simctl spawn "$phone" log show --last 3m --style compact \
             --predicate 'process == "SonSigorta" AND (eventMessage CONTAINS "SCRIPT ERROR" OR eventMessage CONTAINS "ERROR:")' \
             2>/dev/null | tail -25 || true
