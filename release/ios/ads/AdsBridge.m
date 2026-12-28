@@ -154,6 +154,11 @@ static void trace(NSString *line) {
         trace(@"listing capture without ad requests");
         return;
     }
+    // start's existing guard makes this first-install reset run only once.
+    if ([NSProcessInfo.processInfo.environment[@"SON_TEST_UMP_FRESH_EEA"] isEqualToString:@"1"]) {
+        [UMPConsentInformation.sharedInstance reset];
+        trace(@"UMP QA fresh reset");
+    }
 #endif
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(activated:)
         name:UIApplicationDidBecomeActiveNotification object:nil];
@@ -211,9 +216,26 @@ static void trace(NSString *line) {
     if (_updatingConsent) return;
     _updatingConsent = YES;
     _consentReady = NO;
+#if TARGET_OS_SIMULATOR
+    UMPRequestParameters *parameters = [UMPRequestParameters new];
+    if ([NSProcessInfo.processInfo.environment[@"SON_TEST_UMP_FRESH_EEA"] isEqualToString:@"1"]) {
+        // Simulators are UMP test devices; no device identifier is needed.
+        UMPDebugSettings *debug = [UMPDebugSettings new];
+        debug.geography = UMPDebugGeographyEEA;
+        parameters.debugSettings = debug;
+        trace(@"UMP QA geography EEA");
+    }
+    [UMPConsentInformation.sharedInstance requestConsentInfoUpdateWithParameters:parameters
+#else
     [UMPConsentInformation.sharedInstance requestConsentInfoUpdateWithParameters:[UMPRequestParameters new]
+#endif
         completionHandler:^(NSError *error) {
             self->_updatingConsent = NO;
+#if TARGET_OS_SIMULATOR
+            UMPConsentInformation *info = UMPConsentInformation.sharedInstance;
+            trace([NSString stringWithFormat:@"UMP update status=%ld form=%ld",
+                (long)info.consentStatus, (long)info.formStatus]);
+#endif
             if (error) {
                 trace([NSString stringWithFormat:@"UMP error %ld", (long)error.code]);
                 // UMP may retain a valid previous decision after a network

@@ -184,10 +184,11 @@ final class AcceptanceTests: XCTestCase {
     }
 
     @MainActor
-    private func launch(_ language: String, listing: Bool = false) throws -> GameScreen {
+    private func launch(_ language: String, listing: Bool = false, freshConsent: Bool = false) throws -> GameScreen {
         let screen = GameScreen(app: XCUIApplication())
         screen.app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "tr" ? "tr_TR" : "en_US"]
         if listing { screen.app.launchEnvironment["SON_CAPTURE_WITHOUT_ADS"] = "1" }
+        if freshConsent { screen.app.launchEnvironment["SON_TEST_UMP_FRESH_EEA"] = "1" }
         screen.app.launch()
         // The Intel runner sometimes spends over 90 seconds rendering the
         // first frame and warming Vision. Keep the normal early exit.
@@ -206,7 +207,7 @@ final class AcceptanceTests: XCTestCase {
 
     @MainActor
     func testFreshIdle() throws {
-        let screen = try launch("tr")
+        let screen = try launch("tr", freshConsent: true)
         try screen.requirePublishedConsent()
         settle(3)
         let first = try screen.waitFor("elektriği", in: 0.55...0.98, exact: false)
