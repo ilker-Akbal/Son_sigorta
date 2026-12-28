@@ -262,8 +262,11 @@ async function place(api, context, row, photos, write) {
             const typeMatches = p.attributes.placementType === placementType;
             console.log(row.attributes.locale, "placement", index < 0 ? "unknown" : photos[index].attributes.referenceName,
                 "group matches", groupMatches, "type matches", typeMatches, "state", p.attributes.state);
+            // App Store Connect also reports ACTIVE for the placement itself.
+            // target() checks the parent version's editable draft state separately.
             requireThat(index >= 0 && !found.has(id) && typeMatches && groupMatches &&
-                p.attributes.state === "PARENT_PREPARE_FOR_SUBMISSION", "Preserving existing or unverified screenshots");
+                ["ACTIVE", "PARENT_PREPARE_FOR_SUBMISSION"].includes(p.attributes.state),
+                "Preserving existing or unverified screenshots");
             found.add(id);
         }
         return found;
