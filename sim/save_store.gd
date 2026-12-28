@@ -1,9 +1,9 @@
 extends RefCounted
 ## Each commit atomically replaces the older of two full snapshots.
 
-const VERSION := 3
+const VERSION := 4
 const LEGACY_VERSION := 1
-const MAX_BYTES := 262144
+const MAX_BYTES := 8388608
 
 var directory: String
 var validator: Callable
@@ -38,6 +38,15 @@ func load_latest() -> Dictionary:
 	slot = latest.slot
 	loaded_version = latest.version
 	return latest.state
+
+
+func mirror_shop(snapshot: Dictionary) -> Error:
+	# Withhold store finalization until either valid slot can recover this delivery.
+	for index in range(2):
+		var other := _read(slot_path(index))
+		if other.is_empty() or other.state.get("shop") != snapshot.shop:
+			return commit(snapshot)
+	return OK
 
 
 func commit(snapshot: Dictionary) -> Error:

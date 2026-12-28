@@ -1,32 +1,53 @@
 extends SceneTree
+## This file lives outside the staging allowlist. Only the host's isolated
+## simulator data container receives the generated advanced-city fixture.
 
-const Session = preload("res://sim/session.gd")
+const Session = preload("res://sim/idle_session.gd")
 
 
 func _initialize() -> void:
-	var arguments := OS.get_cmdline_user_args()
-	if arguments.size() != 2:
-		push_error("Supply the isolated simulator save directory and active or paid.")
+	var args := OS.get_cmdline_user_args()
+	if args.size() != 2 or not args[0].is_absolute_path():
 		quit(2)
 		return
-	var session := Session.new(arguments[0], "tr")
-	var ward: Dictionary = session.game.state.ward
-	var active: Dictionary = ward.active
-	var progress: int = active.get("progress", {}).get("bake", 0)
-	var valid: bool = ward.id == "cinar" and session.store.sequence > 0 and session.store.loaded_version == 3
-	match arguments[1]:
-		"active":
-			valid = valid and ward.cash == 0 and active.get("id") == "starter" and progress in range(1, 6) and active.get("elapsed", 0) >= progress
-		"paid":
-			valid = valid and ward.cash == 100 and active.is_empty() and ward.last_result.get("pay") == 100
-		_:
-			valid = false
-	if valid:
-		print(JSON.stringify({
-			"phase": arguments[1], "format": session.store.loaded_version, "sequence": session.store.sequence,
-			"active": active.get("id", ""), "elapsed": active.get("elapsed", 0), "bread_progress": progress,
-			"funds": ward.cash, "last_payment": ward.last_result.get("pay", 0)
-		}))
-	else:
-		push_error("Unexpected first-order state at " + arguments[1])
-	quit(0 if valid else 1)
+	var now := int(Time.get_unix_time_from_system() * 1000)
+	if args[1] in ["tr", "en"]:
+		quit(0 if _fixture(args[0], args[1], now - 60000) else 1)
+		return
+	# Read through the actual validator without advancing the simulator clock.
+	var validator := Session.new(OS.get_environment("SON_SIGORTA_TEST_SAVE_DIR"), "tr", now)
+	var source := Session.SaveStore.new(args[0], validator._valid_snapshot, validator._reject_legacy)
+	var state := source.load_latest()
+	if state.is_empty() or state.idle_version != Session.VERSION or state.districts.cinar.levels.bakery < 1:
+		push_error("Expected a connected bakery in an idle save.")
+		quit(1)
+		return
+	print(JSON.stringify({"phase": args[1], "version": state.idle_version, "sequence": source.sequence,
+		"bakery": state.districts.cinar.levels.bakery, "balance": state.balance,
+		"reward_claims": state.ads.claimed.size(), "monuments": state.monuments}))
+	quit(0 if args[1] != "reward" or state.ads.claimed.size() == 1 else 1)
+
+
+func _fixture(directory: String, language: String, now: int) -> bool:
+	var game := Session.new(directory, language, now)
+	if game.store.sequence != 0 or game.damaged:
+		return false
+	var snapshot := game.state.duplicate(true)
+	for region in ["cinar", "market"]:
+		for id in snapshot.districts[region].levels:
+			snapshot.districts[region].levels[id] = 200 if region == "cinar" else 55
+	snapshot.centre = game.data.centre.ordinary_next_upgrade_prices.size()
+	snapshot.balance = "65000000000"
+	snapshot.earned = "130000000000000"
+	snapshot.claimed = "23"
+	snapshot.unspent = "23"
+	snapshot.prestige_unlocked = true
+	snapshot.settings.large_text = language == "en"
+	snapshot.ads.active_ms = 175000
+	snapshot.ads.next_ms = 170000
+	game._latch_progress(snapshot)
+	if not game.commit(snapshot) or not game.build_monument("cinar", now):
+		push_error("Cannot prepare the isolated idle fixture.")
+		return false
+	print("Generated isolated V3.2 city, Cinar monument, 23 points, ", language)
+	return true

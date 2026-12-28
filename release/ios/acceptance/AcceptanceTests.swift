@@ -1,7 +1,6 @@
 import XCTest
 import Vision
-
-private let gameID = "com.sonsigorta.game"
+import StoreKitTest
 
 private struct Word {
     let text: String
@@ -20,17 +19,6 @@ private struct Frame {
         return words.first {
             band.contains($0.y) && (exact ? Self.key($0.text) == labelKey : Self.key($0.text).contains(labelKey))
         }
-    }
-
-    var breadProgress: Int? {
-        for word in words {
-            let text = Self.key(word.text)
-            if let range = text.range(of: #"\b(?:firin|oven) [0-6] ?/ ?6\b"#, options: .regularExpression),
-               let count = text[range].first(where: { $0.isNumber })?.wholeNumberValue {
-                return count
-            }
-        }
-        return nil
     }
 
     static func key(_ text: String) -> String {
@@ -63,7 +51,11 @@ private struct GameScreen {
     func wait(_ description: String, for seconds: TimeInterval = 12, until matches: (Frame) -> Bool) throws -> Frame {
         let deadline = Date(timeIntervalSinceNow: seconds)
         var current = try read()
-        while !matches(current) && Date() < deadline {
+        // One Vision pass on a cold Intel simulator can exceed the timeout
+        // while reading a frame captured before the previous tap was drawn.
+        var reads = 1
+        while !matches(current) && (reads < 2 || Date() < deadline) {
+            reads += 1
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
             current = try read()
         }
@@ -96,131 +88,156 @@ final class AcceptanceTests: XCTestCase {
     }
 
     @MainActor
-    func testHarnessProbe() throws {
-        let screen = GameScreen(app: XCUIApplication(bundleIdentifier: "com.sonsigorta.game.acceptancehost"))
+    private func launch(_ language: String, listing: Bool = false) throws -> GameScreen {
+        let screen = GameScreen(app: XCUIApplication())
+        screen.app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "tr" ? "tr_TR" : "en_US"]
+        if listing { screen.app.launchEnvironment["SON_CAPTURE_WITHOUT_ADS"] = "1" }
         screen.app.launch()
-        _ = try screen.waitFor("Türkçe")
-        try screen.tap("Simulator check")
-        keep(try screen.waitFor("Touch passed"), as: "probe-touch")
+        // The Intel runner sometimes spends over 90 seconds rendering the
+        // first frame and warming Vision. Keep the normal early exit.
+        _ = try screen.wait("Idle game or offline dialog", for: 300) { frame in
+            ["Prestij", "Prestige", "Planlar", "Plans", "Sen yokken", "While you were away"].contains {
+                frame.find($0, exact: false) != nil
+            }
+        }
+        return screen
     }
 
     @MainActor
-    func testFreshTurkishAndSave() throws {
-        let screen = launch("tr")
-        keep(try screen.waitFor("Yeni Oyun"), as: "menu-tr")
-        try screen.tap("Yeni Oyun")
-        try powerBakery(screen, title: "Çınar Mahallesi", bakery: "Fırın 3")
-        let active = try screen.wait("bread in progress", for: 6) { (1...5).contains($0.breadProgress ?? 0) }
-        try screen.tap("Menü", from: active, in: 0...0.25)
-        keep(active, as: "tr-01-cinar")
-        keep(try screen.waitFor("Vardiya duraklatıldı"), as: "active-paused-tr")
-        try screen.tap("Kaydet ve ana menüye dön", exact: false)
-        _ = try screen.waitFor("Devam Et")
+    private func settle(_ seconds: TimeInterval = 1.0) {
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: seconds))
+    }
+
+    @MainActor
+    func testFreshIdle() throws {
+        let screen = try launch("tr")
+        settle(3)
+        let first = try screen.waitFor("elektriği", in: 0.55...0.98, exact: false)
+        keep(first, as: "fresh-tr")
+        try screen.tap("elektriği", from: first, in: 0.55...0.98, exact: false)
+        let connected = try screen.waitFor("Haritada bul", in: 0.55...0.98, exact: false)
+        keep(connected, as: "connected-tr")
+        settle(3)
         screen.app.terminate()
     }
 
     @MainActor
-    func testResumeAndFirstPayment() throws {
-        let screen = launch("tr")
-        try screen.tap("Devam Et")
-        let resumed = try screen.wait("active bread restored", for: 5) { (1...5).contains($0.breadProgress ?? 0) }
-        let progress = try XCTUnwrap(resumed.breadProgress)
-        let saved = try XCTUnwrap(Int(ProcessInfo.processInfo.environment["SON_SIGORTA_SAVED_PROGRESS"] ?? ""))
-        XCTAssertGreaterThanOrEqual(progress, saved)
-        keep(resumed, as: "resumed-active-tr")
-        print("Son Sigorta resumed bread progress: \(progress)/6")
-        let paid = try screen.wait("100 funds in the wallet", for: 12) { $0.find("100", in: 0...0.25) != nil }
-        keep(paid, as: "first-100-tr")
+    func testResumeIdle() throws {
+        let screen = try launch("tr")
+        _ = try screen.waitFor("Sen yokken", exact: false)
+        settle(8)
+        let resumed = try screen.waitFor("Devam", exact: false)
+        keep(resumed, as: "resumed-tr")
+        // This app is compiled with the official Google demo placements. Never
+        // tap ad content or a close control. Let the rewarded video finish.
+        if let button = resumed.find("Reklam izle", in: 0.35...0.83, exact: false) {
+            screen.tap(x: button.x, y: button.y)
+            settle(3)
+            keep(try screen.read(), as: "native-presentation")
+            settle(50)
+            keep(try screen.read(), as: "native-after")
+        } else {
+            print("No offline rewarded placement available on this launch")
+            try screen.tap("Devam", from: resumed, exact: false)
+            _ = try screen.waitFor("Haritada bul", exact: false)
+        }
+        screen.app.terminate()
     }
 
     @MainActor
-    func testFreshEnglish() throws {
-        let screen = launch("tr")
-        try english(screen)
-        try screen.tap("New Game")
-        try powerBakery(screen, title: "Plane Tree District", bakery: "Bakery 3")
-        keep(try screen.wait("first bread order in English", for: 6) { (1...5).contains($0.breadProgress ?? 0) },
-             as: "en-01-cinar")
-    }
+    func testPreviewtr() throws { try preview("tr") }
 
     @MainActor
-    func testPreparedMarket() throws {
-        let screen = try prepared()
-        try routeMarket(screen, plan: "Hat planı", bakery: "Fırın 4", tram: "Tramvay 3")
-        keep(try screen.waitFor("Öngörü 9/9 güç beslenir", exact: false), as: "tr-02-market")
-        try english(screen)
-        try routeMarket(screen, plan: "Feeder plan", bakery: "Bakery 4", tram: "Tram 3")
-        keep(try screen.waitFor("Forecast 9/9 power supplied", exact: false), as: "en-02-market")
-        try screen.tap("Settings")
-        try screen.tap("Large text Off", exact: false)
-        try screen.tap("Close", in: 0.7...1)
-        let large = try screen.waitFor("Apply and start", in: 0.72...0.97)
-        let heading = try XCTUnwrap(large.find("Feeder plan"))
-        let confirm = try XCTUnwrap(large.find("Apply and start"))
-        XCTAssertLessThan(heading.bounds.maxY, 0.94, "The heading must sit below the upper safe area.")
-        XCTAssertGreaterThan(confirm.bounds.minY, 0.035, "The confirmation must sit above the home indicator.")
-        keep(large, as: "en-large-feeder-plan")
-        try screen.tap("Cancel", from: large, in: 0.72...0.97)
-        keep(try screen.waitFor("Market Square", in: 0...0.28), as: "en-large-return")
-    }
+    func testPreviewen() throws { try preview("en") }
 
     @MainActor
-    func testPreparedHarbor() throws {
-        let screen = try prepared()
-        keep(try screen.waitFor("Son Feribot"), as: "tr-03-pier")
-        try english(screen)
-        let frame = try screen.waitFor("Last Ferry")
-        XCTAssertNotNil(frame.find("Apply and start", in: 0.72...0.97))
-        keep(frame, as: "en-03-pier")
-    }
+    private func preview(_ language: String) throws {
+        let english = language == "en"
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "LocalProducts", withExtension: "storekit"))
+        let session = try SKTestSession(contentsOf: fixture)
+        session.storefront = "TUR"
+        session.locale = Locale(identifier: "tr_TR")
+        session.clearTransactions()
+        defer { session.clearTransactions() }
 
-    @MainActor
-    func testPreparedIndustry() throws {
-        let screen = try prepared()
-        keep(try screen.waitFor("Vardiya Panosu"), as: "tr-04-industry")
-        try english(screen)
-        let frame = try screen.waitFor("Shift Board")
-        XCTAssertNotNil(frame.find("Apply and start", in: 0.72...0.97))
-        keep(frame, as: "en-04-industry")
-    }
-
-    @MainActor
-    private func launch(_ language: String) -> GameScreen {
-        let screen = GameScreen(app: XCUIApplication(bundleIdentifier: gameID))
-        screen.app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "tr" ? "tr_TR" : "en_US"]
-        screen.app.launch()
-        return screen
-    }
-
-    @MainActor
-    private func powerBakery(_ screen: GameScreen, title: String, bakery: String) throws {
-        _ = try screen.waitFor(title, in: 0...0.25)
-        try screen.tap(bakery, in: 0.5...0.93, exact: false)
-    }
-
-    @MainActor
-    private func prepared() throws -> GameScreen {
-        let screen = launch("tr")
-        try screen.tap("Devam Et")
-        return screen
-    }
-
-    @MainActor
-    private func english(_ screen: GameScreen) throws {
-        try screen.tap("Ayarlar")
-        try screen.tap("English")
-        try screen.tap("Close", in: 0.7...1)
-    }
-
-    @MainActor
-    private func routeMarket(_ screen: GameScreen, plan: String, bakery: String, tram: String) throws {
-        _ = try screen.waitFor(plan)
-        let bakeryRow = try screen.waitFor(bakery, in: 0.43...0.92, exact: false)
-        let bakeryY = try XCTUnwrap(bakeryRow.find(bakery, in: 0.43...0.92, exact: false)).y
-        screen.tap(x: 0.85, y: bakeryY + 0.024)
-        let tramRow = try screen.waitFor(tram, in: 0.52...0.94, exact: false)
-        let tramY = try XCTUnwrap(tramRow.find(tram, in: 0.52...0.94, exact: false)).y
-        screen.tap(x: 0.72, y: tramY + 0.024)
+        var screen = try launch(language)
+        let next = english ? "Continue" : "Devam"
+        let plans = english ? "Plans" : "Planlar"
+        let locate = english ? "Locate" : "Haritada bul"
+        let heading = english ? "Permanent plans" : "Kalıcı planlar"
+        let offline = english ? "While you were away" : "Sen yokken"
+        func visibleMap(_ frame: Frame) -> Bool {
+            // Vision also sees the dimmed, inactive buttons under a modal.
+            frame.find(next, exact: false) == nil && frame.find(offline, exact: false) == nil &&
+            frame.find(heading, exact: false) == nil && frame.find(plans, in: 0...0.15, exact: false) != nil &&
+            frame.find(locate, in: 0.50...0.98, exact: false) != nil
+        }
+        _ = try screen.waitFor(next, exact: false)
+        settle(8)
+        let away = try screen.waitFor(next, exact: false)
+        keep(away, as: "\(language)-away")
+        try screen.tap(next, from: away, exact: false)
+        settle(2)
+        let city = try screen.wait("City without offline sheet", for: 55, until: visibleMap)
+        keep(city, as: "\(language)-offer")
+        try screen.tap(locate, from: city, in: 0.50...0.98, exact: false)
+        settle()
+        let panel = try screen.wait("Open upgrade panel", for: 55) {
+            $0.find(plans, in: 0...0.15, exact: false) != nil &&
+            $0.find(locate, in: 0.50...0.98, exact: false) == nil
+        }
+        keep(panel, as: "\(language)-upgrade")
+        // Use the same saved city and no-fill layout for the store screenshots.
+        screen.app.terminate()
+        settle(2)
+        screen = try launch(language, listing: true)
+        let initial = try screen.wait("City or offline choices", for: 55) {
+            visibleMap($0) || $0.find(next, exact: false) != nil
+        }
+        if let back = initial.find(next, exact: false) {
+            screen.tap(x: back.x, y: back.y)
+            settle(3)
+        }
+        let map = try screen.wait("Unobstructed city capture", for: 55, until: visibleMap)
+        keep(map, as: "\(language)-cinar")
+        try screen.tap(plans, from: map, in: 0...0.2, exact: false)
+        let listing = try screen.waitFor(heading, exact: false)
+        keep(listing, as: "\(language)-plans")
+        let title = try XCTUnwrap(listing.find(heading, exact: false))
+        screen.tap(x: 0.886, y: title.y)
+        let board = try screen.wait("Back on city after closing plans", for: 55, until: visibleMap)
+        let tab = try XCTUnwrap(board.find(plans, in: 0...0.15, exact: false))
+        let item = english ? "Remove Ads" : "Reklamları Kaldır"
+        let settings = english ? "Settings" : "Ayarlar"
+        screen.tap(x: 0.93, y: tab.y)
+        settle(2)
+        // Retry a lost tap only if the same unobstructed map is still present.
+        let afterGear = try screen.read()
+        if afterGear.find(item, exact: false) == nil && afterGear.find(settings, exact: false) == nil &&
+            visibleMap(afterGear) {
+            screen.tap(x: 0.93, y: tab.y)
+            settle(2)
+        }
+        let options = try screen.wait("Shop in settings", for: 45) {
+            $0.find(item, in: 0.20...0.50, exact: false) != nil
+        }
+        try screen.tap(item, from: options, in: 0.20...0.50, exact: false)
+        settle(2)
+        let shop = try screen.waitFor(english ? "Restore purchases" : "geri yükle", in: 0.55...0.97, exact: false)
+        let deadline = Date(timeIntervalSinceNow: 18)
+        var frame = shop
+        while Date() < deadline {
+            if let button = frame.find(english ? "Buy" : "Satın al", in: 0.2...0.54, exact: false),
+               button.text.contains(where: { $0.isNumber }) {
+                print("Localized Remove Ads price visible", button.text)
+                break
+            }
+            settle(0.5)
+            frame = try screen.read()
+        }
+        XCTAssertNotNil(frame.find(item, in: 0.10...0.46, exact: false))
+        keep(frame, as: "\(language)-shop")
+        screen.app.terminate()
     }
 
     @MainActor

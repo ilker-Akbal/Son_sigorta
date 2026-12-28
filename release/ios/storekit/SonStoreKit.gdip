@@ -1,0 +1,9 @@
+[config]
+name="SonStoreKit"
+binary="libSonStoreKit.a"
+initialization="register_son_store"
+deinitialization="unregister_son_store"
+use_swift_runtime=true
+
+[dependencies]
+system=["Foundation.framework", "StoreKit.framework"]

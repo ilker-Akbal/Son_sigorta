@@ -1,5 +1,6 @@
 .godot/
 .local/
+__pycache__/
 build/
 android/
 playtest/

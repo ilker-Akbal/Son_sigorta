@@ -3,6 +3,7 @@ extends RefCounted
 
 const Catalog = preload("res://sim/catalog.gd")
 const Program = preload("res://sim/job_program.gd")
+const IAPLedger = preload("res://sim/iap_ledger.gd")
 const BATTERY_MODES = ["off", "charge", "assist"]
 const PRESENTATION_DEFAULTS := {"reduced_motion": false, "large_text": false, "effects": true, "ambience": true}
 const UNLIMITED := 2147483647
@@ -13,7 +14,7 @@ var state: Dictionary
 
 func _init(content: Catalog, language: String = "tr") -> void:
 	catalog = content
-	state = {"profile": _new_profile({"language": language}), "ward": {}, "saved_wards": {}}
+	state = {"profile": _new_profile({"language": language}), "ward": {}, "saved_wards": {}, "shop": IAPLedger.empty()}
 
 
 func _new_profile(settings: Dictionary) -> Dictionary:
@@ -577,6 +578,9 @@ func _settle(job: Dictionary, success: bool) -> void:
 
 
 func migrate_legacy(snapshot: Dictionary, version: int) -> Dictionary:
+	snapshot.shop = IAPLedger.empty()
+	if version == 3:
+		return snapshot
 	var ward: Variant = snapshot.get("ward")
 	var profile: Variant = snapshot.get("profile")
 	if not profile is Dictionary or not profile.get("completed") is Array:
@@ -600,6 +604,8 @@ func migrate_legacy(snapshot: Dictionary, version: int) -> Dictionary:
 
 
 func valid_snapshot(snapshot: Dictionary) -> bool:
+	if not IAPLedger.valid(snapshot.get("shop"), catalog.data.districts):
+		return false
 	if not snapshot.get("profile") is Dictionary or not snapshot.get("ward") is Dictionary:
 		return false
 	if not snapshot.get("saved_wards") is Dictionary:

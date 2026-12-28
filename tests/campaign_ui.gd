@@ -35,6 +35,11 @@ func _run() -> void:
 		await _press("Kapat")
 	await _press("Yeni Oyun")
 	await _cinar()
+	if not ios_fixtures.is_empty() and OS.get_cmdline_user_args().has("--shop-only"):
+		# The shop only needs the first transfer and two selectable districts.
+		_capture_fixture("market")
+		quit(1 if failed else 0)
+		return
 	if not failed:
 		await _market()
 	if not failed:

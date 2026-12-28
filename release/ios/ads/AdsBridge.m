@@ -1,0 +1,404 @@
+// All UIKit, Google Mobile Ads and UMP calls run on the main queue. No scene
+// owns an outstanding reward: its identifiers are captured before presentation.
+#import <GoogleMobileAds/GoogleMobileAds.h>
+#import <UserMessagingPlatform/UserMessagingPlatform.h>
+
+#if TARGET_OS_SIMULATOR && defined(SON_PRODUCTION_ADS)
+#error Simulator accepts test units only
+#endif
+
+static NSString *unit(NSString *slot) {
+#ifdef SON_PRODUCTION_ADS
+    NSDictionary *ids = @{@"banner":@"8240711696", @"interstitial":@"1288290538",
+                          @"income":@"1675303348", @"production":@"6349045524",
+                          @"cash":@"4251842719", @"offline":@"7285200169"};
+    return [@"ca-app-pub-6107626869594815/" stringByAppendingString:ids[slot]];
+#else
+    if ([slot isEqualToString:@"banner"]) return @"ca-app-pub-3940256099942544/2435281174";
+    if ([slot isEqualToString:@"interstitial"]) return @"ca-app-pub-3940256099942544/4411468910";
+    return @"ca-app-pub-3940256099942544/1712485313";
+#endif
+}
+
+static void onMain(dispatch_block_t run) {
+    if (NSThread.isMainThread) run();
+    else dispatch_sync(dispatch_get_main_queue(), run);
+}
+
+static UIViewController *root(void) {
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (scene.activationState != UISceneActivationStateForegroundActive ||
+            ![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows)
+            if (window.isKeyWindow) return window.rootViewController;
+    }
+    return nil;
+}
+
+#if TARGET_OS_SIMULATOR
+// Only event names and error codes. No identifiers, callbacks, ad content,
+// pricing or purchase data are included in the simulator evidence.
+static void trace(NSString *line) {
+    NSURL *dir = [NSFileManager.defaultManager URLsForDirectory:NSCachesDirectory inDomains:NSUserDomainMask].firstObject;
+    NSURL *file = [dir URLByAppendingPathComponent:@"son-ads-events.txt"];
+    if (![NSFileManager.defaultManager fileExistsAtPath:file.path])
+        [NSFileManager.defaultManager createFileAtPath:file.path contents:nil attributes:nil];
+    NSFileHandle *log = [NSFileHandle fileHandleForWritingAtPath:file.path];
+    [log seekToEndOfFile];
+    [log writeData:[[line stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding]];
+    [log closeFile];
+}
+#else
+#define trace(...) ((void)0)
+#endif
+
+@interface SonAdController : NSObject <GADBannerViewDelegate, GADFullScreenContentDelegate>
+@end
+
+@implementation SonAdController {
+    NSMutableArray *_events;
+    NSMutableDictionary *_rewardMailbox;
+    NSURL *_file;
+    BOOL _dirty;
+    BOOL _started;
+    BOOL _consenting;
+    BOOL _initialized;
+    BOOL _wantsBanner;
+    BOOL _hasBanner;
+    BOOL _bannerOverlay;
+    BOOL _purchasing;
+    BOOL _retryBanner;
+    GADBannerView *_banner;
+    CGFloat _width;
+    NSInteger _generation;
+    NSMutableDictionary *_loaded;
+    NSMutableSet *_loading;
+    NSDictionary *_current;
+    id<GADFullScreenPresentingAd> _presenting;
+}
+
++ (instancetype)shared {
+    static SonAdController *controller;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ controller = [SonAdController new]; });
+    return controller;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (!self) return nil;
+    _events = [NSMutableArray new];
+    _loaded = [NSMutableDictionary new];
+    _loading = [NSMutableSet new];
+    NSURL *folder = [NSFileManager.defaultManager URLsForDirectory:NSApplicationSupportDirectory inDomains:NSUserDomainMask].firstObject;
+    _file = [folder URLByAppendingPathComponent:@"SonPendingAdRewards.plist"];
+    _rewardMailbox = [NSMutableDictionary dictionaryWithContentsOfURL:_file] ?: [NSMutableDictionary new];
+    return self;
+}
+
+- (void)saveMailbox {
+    [NSFileManager.defaultManager createDirectoryAtURL:_file.URLByDeletingLastPathComponent
+                          withIntermediateDirectories:YES attributes:nil error:nil];
+    _dirty = ![_rewardMailbox writeToURL:_file atomically:YES];
+    if (!_dirty) [_file setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
+}
+
+- (void)ack:(NSString *)offerID {
+    if (!_rewardMailbox[offerID]) return;
+    [_rewardMailbox removeObjectForKey:offerID];
+    [self saveMailbox];
+    trace(@"acknowledged");
+}
+
+- (char *)drain {
+    if (_dirty) [self saveMailbox];
+    if (!_events.count && !_rewardMailbox.count) return strdup("[]");
+    NSArray *events = [_events arrayByAddingObjectsFromArray:_rewardMailbox.allValues];
+    NSData *data = [NSJSONSerialization dataWithJSONObject:events options:0 error:nil];
+    if (!data) return strdup("[]");
+    [_events removeAllObjects];
+    return strdup([[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding].UTF8String);
+}
+
+- (void)send:(NSString *)type details:(NSDictionary *)details {
+    NSMutableDictionary *event = [details mutableCopy];
+    event[@"type"] = type;
+    [_events addObject:event];
+    trace([NSString stringWithFormat:@"%@ %@", type, details[@"placement"] ?: @""]);
+}
+
+- (BOOL)busy { return _consenting || _presenting || _bannerOverlay || _purchasing; }
+
+- (BOOL)setPurchasing:(BOOL)enabled {
+    if (enabled && [self busy]) return NO;
+    _purchasing = enabled;
+    [self refreshBanner];
+    return YES;
+}
+
+- (void)start {
+    if (_started) return;
+    _started = YES;
+#if TARGET_OS_SIMULATOR
+    // A second, isolated listing capture uses the actual no-fill layout.
+    // No test units, simulated ownership or synthetic callbacks in that run.
+    if ([NSProcessInfo.processInfo.environment[@"SON_CAPTURE_WITHOUT_ADS"] isEqualToString:@"1"]) {
+        trace(@"listing capture without ad requests");
+        return;
+    }
+#endif
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(activated:)
+        name:UIApplicationDidBecomeActiveNotification object:nil];
+    [self updateConsent];
+}
+
+- (void)activated:(NSNotification *)notification {
+    [self refreshBanner];
+}
+
+- (void)updateConsent {
+    [UMPConsentInformation.sharedInstance requestConsentInfoUpdateWithParameters:[UMPRequestParameters new]
+        completionHandler:^(NSError *error) {
+            if (error) {
+                trace([NSString stringWithFormat:@"UMP error %ld", (long)error.code]);
+                [self applyConsent];
+                if (!UMPConsentInformation.sharedInstance.canRequestAds)
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 90 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                        if (![self busy] && !UMPConsentInformation.sharedInstance.canRequestAds) [self updateConsent];
+                    });
+                return;
+            }
+            [self consentForm:NO];
+        }];
+}
+
+- (void)consentForm:(BOOL)options {
+    UIViewController *vc = root();
+    if (!vc || vc.presentedViewController || [self busy]) {
+        if (!options) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            [self consentForm:NO];
+        });
+        else [self send:@"failed" details:@{@"placement":@"privacy"}];
+        return;
+    }
+    _consenting = YES;
+    [self refreshBanner];
+    [self send:@"opened" details:@{@"placement":@"privacy"}];
+    void (^finished)(NSError *) = ^(NSError *error) {
+        self->_consenting = NO;
+        [self send:error ? @"failed" : @"closed" details:@{@"placement":@"privacy"}];
+        if (options) {
+            self->_generation++;
+            [self->_loaded removeAllObjects];
+            [self->_loading removeAllObjects];
+            [self removeBanner];
+        }
+        [self applyConsent];
+    };
+    if (options) [UMPConsentForm presentPrivacyOptionsFormFromViewController:vc completionHandler:finished];
+    else [UMPConsentForm loadAndPresentIfRequiredFromViewController:vc completionHandler:finished];
+}
+
+- (void)applyConsent {
+    UMPConsentInformation *info = UMPConsentInformation.sharedInstance;
+    BOOL required = info.privacyOptionsRequirementStatus == UMPPrivacyOptionsRequirementStatusRequired;
+    [self send:@"consent" details:@{@"required":@(required)}];
+    trace([NSString stringWithFormat:@"UMP canRequestAds=%d", info.canRequestAds]);
+    if (!info.canRequestAds) return;
+    if (_initialized) { [self preload]; return; }
+    GADMobileAds *ads = GADMobileAds.sharedInstance;
+    ads.requestConfiguration.publisherPrivacyPersonalizationState = GADPublisherPrivacyPersonalizationStateDisabled;
+    [ads.requestConfiguration setPublisherFirstPartyIDEnabled:NO];
+    ads.requestConfiguration.coarseLocationCollectionEnabled = NO;
+    ads.requestConfiguration.maxAdContentRating = GADMaxAdContentRatingGeneral;
+    [ads startWithCompletionHandler:^(GADInitializationStatus *status) {
+        self->_initialized = YES;
+        [self preload];
+    }];
+}
+
+- (BOOL)allowed { return _initialized && !_consenting && UMPConsentInformation.sharedInstance.canRequestAds; }
+
+- (void)preload {
+    [self refreshBanner];
+    for (NSString *slot in @[@"income", @"production", @"cash", @"offline", @"interstitial"]) [self load:slot];
+}
+
+- (void)load:(NSString *)slot {
+    if (![self allowed] || _loaded[slot] || [_loading containsObject:slot]) return;
+    [_loading addObject:slot];
+    NSInteger generation = _generation;
+    void (^receive)(id, NSError *) = ^(id ad, NSError *error) {
+        if (self->_generation != generation) return;
+        [self->_loading removeObject:slot];
+        if (!ad || error || ![self allowed]) {
+            trace([NSString stringWithFormat:@"no fill %@ %ld", slot, (long)error.code]);
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                [self load:slot];
+            });
+            return;
+        }
+        trace([@"ready " stringByAppendingString:slot]);
+        self->_loaded[slot] = ad;
+        // Do not retain an expired creative across a long idle period.
+        __weak id old = ad;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3300LL * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            if (!old || self->_loaded[slot] != old) return;
+            [self->_loaded removeObjectForKey:slot];
+            [self load:slot];
+        });
+    };
+    if ([slot isEqualToString:@"interstitial"])
+        [GADInterstitialAd loadWithAdUnitID:unit(slot) request:[GADRequest request] completionHandler:receive];
+    else [GADRewardedAd loadWithAdUnitID:unit(slot) request:[GADRequest request] completionHandler:receive];
+}
+
+- (BOOL)ready:(NSString *)slot {
+    return [self allowed] && ![self busy] && _loaded[slot] != nil;
+}
+
+- (BOOL)show:(NSString *)slot offer:(NSString *)offer profile:(NSString *)profile {
+    UIViewController *vc = root();
+    if (![self ready:slot] || !vc || vc.presentedViewController) return NO;
+    BOOL interstitial = [slot isEqualToString:@"interstitial"];
+    if (!interstitial && (!offer.length || !profile.length || _rewardMailbox[offer])) return NO;
+    id ad = _loaded[slot];
+    [_loaded removeObjectForKey:slot];
+    if (![ad canPresentFromRootViewController:vc error:nil]) {
+        [self load:slot];
+        return NO;
+    }
+    NSDictionary *context = @{@"placement":slot, @"offer_id":offer, @"profile_id":profile};
+    _current = context;
+    _presenting = ad;
+    _presenting.fullScreenContentDelegate = self;
+    [self refreshBanner];
+    if (interstitial) [(GADInterstitialAd *)ad presentFromRootViewController:vc];
+    else [(GADRewardedAd *)ad presentFromRootViewController:vc userDidEarnRewardHandler:^{
+        // This block is the sole origin of a reward. Keep its original context
+        // even if dismissal or a controller change already occurred.
+        NSMutableDictionary *record = [context mutableCopy];
+        record[@"type"] = @"reward";
+        self->_rewardMailbox[offer] = record;
+        [self saveMailbox];
+        trace([@"reward " stringByAppendingString:slot]);
+    }];
+    return YES;
+}
+
+- (void)adWillPresentFullScreenContent:(id<GADFullScreenPresentingAd>)ad {
+    if (_presenting == ad) [self send:@"opened" details:_current];
+}
+
+- (void)end:(id<GADFullScreenPresentingAd>)ad result:(NSString *)type {
+    if (_presenting != ad) return;
+    [self send:type details:_current];
+    NSString *slot = _current[@"placement"];
+    _current = nil;
+    _presenting = nil;
+    [self refreshBanner];
+    [self load:slot];
+}
+
+- (void)adDidDismissFullScreenContent:(id<GADFullScreenPresentingAd>)ad {
+    [self end:ad result:@"closed"];
+}
+
+- (void)ad:(id<GADFullScreenPresentingAd>)ad didFailToPresentFullScreenContentWithError:(NSError *)error {
+    [self end:ad result:@"failed"];
+}
+
+- (void)removeBanner {
+    _banner.delegate = nil;
+    [_banner removeFromSuperview];
+    _banner = nil;
+    _hasBanner = NO;
+}
+
+- (void)enableBanner:(BOOL)enabled {
+    _wantsBanner = enabled;
+    [self refreshBanner];
+}
+
+- (void)refreshBanner {
+    UIViewController *vc = root();
+    if (!_wantsBanner || [self busy] || !vc || vc.presentedViewController || ![self allowed]) {
+        _banner.hidden = YES;
+        return;
+    }
+    UIEdgeInsets safe = vc.view.safeAreaInsets;
+    CGFloat width = floor(vc.view.bounds.size.width - safe.left - safe.right);
+    if (width < 200 || _retryBanner) return;
+    if (_banner && _width == width) { _banner.hidden = !_hasBanner; return; }
+    [self removeBanner];
+    _width = width;
+    GADAdSize size = GADLargePortraitAnchoredAdaptiveBannerAdSizeWithWidth(width);
+    _banner = [[GADBannerView alloc] initWithAdSize:size];
+    _banner.translatesAutoresizingMaskIntoConstraints = NO;
+    _banner.hidden = YES;
+    _banner.adUnitID = unit(@"banner");
+    _banner.rootViewController = vc;
+    _banner.delegate = self;
+    [vc.view addSubview:_banner];
+    UILayoutGuide *guide = vc.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [_banner.bottomAnchor constraintEqualToAnchor:guide.bottomAnchor],
+        [_banner.centerXAnchor constraintEqualToAnchor:guide.centerXAnchor],
+        [_banner.widthAnchor constraintEqualToConstant:size.size.width],
+        [_banner.heightAnchor constraintEqualToConstant:size.size.height]
+    ]];
+    NSInteger pixels = (NSInteger)ceil(size.size.height * vc.view.window.screen.scale);
+    [self send:@"banner" details:@{@"height":@(pixels)}];
+    [_banner loadRequest:[GADRequest request]];
+}
+
+- (void)bannerViewDidReceiveAd:(GADBannerView *)bannerView {
+    if (bannerView != _banner) return;
+    _hasBanner = YES;
+    [self refreshBanner];
+    trace(@"banner ready");
+}
+
+- (void)bannerView:(GADBannerView *)bannerView didFailToReceiveAdWithError:(NSError *)error {
+    if (bannerView != _banner || _hasBanner) return;
+    trace([NSString stringWithFormat:@"banner error %ld", (long)error.code]);
+    [self removeBanner];
+    _retryBanner = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        self->_retryBanner = NO;
+        [self refreshBanner];
+    });
+}
+
+- (void)bannerViewWillPresentScreen:(GADBannerView *)bannerView {
+    _bannerOverlay = YES;
+    [self send:@"opened" details:@{@"placement":@"banner"}];
+}
+
+- (void)bannerViewDidDismissScreen:(GADBannerView *)bannerView {
+    _bannerOverlay = NO;
+    [self send:@"closed" details:@{@"placement":@"banner"}];
+    [self refreshBanner];
+}
+@end
+
+void son_ads_start(void) { onMain(^{ [[SonAdController shared] start]; }); }
+int son_ads_ready(const char *slot) {
+    __block BOOL ready;
+    onMain(^{ ready = [[SonAdController shared] ready:@(slot)]; });
+    return ready;
+}
+int son_ads_show(const char *slot, const char *offer, const char *profile) {
+    __block BOOL accepted;
+    onMain(^{ accepted = [[SonAdController shared] show:@(slot) offer:@(offer) profile:@(profile)]; });
+    return accepted;
+}
+void son_ads_banner(int enabled) { onMain(^{ [[SonAdController shared] enableBanner:enabled]; }); }
+void son_ads_privacy(void) { onMain(^{ [[SonAdController shared] consentForm:YES]; }); }
+char *son_ads_events(void) {
+    __block char *result;
+    onMain(^{ result = [[SonAdController shared] drain]; });
+    return result;
+}
+void son_ads_ack(const char *offer) { onMain(^{ [[SonAdController shared] ack:@(offer)]; }); }
+int son_ads_purchasing(int enabled) { return [[SonAdController shared] setPurchasing:enabled]; }

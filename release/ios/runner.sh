@@ -15,7 +15,15 @@ harness="$scratch/harness"
 bundle="com.sonsigorta.game"
 
 mkdir -p "$evidence" "$scratch"
+export SON_SIGORTA_TEST_SAVE_DIR="$scratch/isolated-profile"
 touch "$root/build/.gdignore"
+
+select_phone() {
+    if [[ "${QA_DEVICE:-}" == pro-max* ]] && grep -q '^iphone-17-pro-max' "$devices"; then
+        grep '^iphone-17-pro-max' "$devices" > "$scratch/selected.tsv"
+        cp "$scratch/selected.tsv" "$devices"
+    fi
+}
 
 inventory() {
     local sdk
@@ -32,6 +40,10 @@ inventory() {
     [[ "${sdk%%.*}" -ge 26 ]]
     xcrun simctl list devices available -j > "$scratch/devices.json"
     python3 "$support" devices "$scratch/devices.json" "$sdk" | tee "$devices" "$evidence/iphones.tsv"
+    if [[ "${GITHUB_JOB:-}" == iphone ]]; then
+        select_phone
+        python3 "$support" warm "$(awk -F '\t' 'NR==1 {print $3}' "$devices")" "$scratch/warm-first.log"
+    fi
 }
 
 fetch() {
@@ -40,23 +52,45 @@ fetch() {
     printf '%s  %s\n' "$hash" "$file" | shasum -a 256 -c -
 }
 
-install_tools() {
-    local engine templates xcodegen base installed library entry architecture slices
+install_xcodegen() {
+    mkdir -p "$tools"
+    fetch "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/xcodegen.zip" \
+        ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53 "$tools/xcodegen.zip"
+    ditto -x -k "$tools/xcodegen.zip" "$tools"
+    rm -- "$tools/xcodegen.zip"
+}
+
+install_godot() {
+    local engine templates base installed downloads template_sha
     base="https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable"
     engine=Godot_v4.7.2-stable_macos.universal.zip
     templates=Godot_v4.7.2-stable_export_templates.tpz
-    xcodegen=xcodegen.zip
     installed="$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
-    mkdir -p "$tools" "$installed"
-    fetch "$base/$engine" c58a24e31d720be9d62f60cb5627c4e695fb72f21b0cfe1bc9ccaa9a3b3ba63e "$tools/$engine"
-    fetch "$base/$templates" f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011 "$tools/$templates"
-    fetch "https://github.com/yonaskolb/XcodeGen/releases/download/2.49.0/$xcodegen" ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53 "$tools/$xcodegen"
-    ditto -x -k "$tools/$engine" "$tools"
-    ditto -x -k "$tools/$xcodegen" "$tools"
-    unzip -p "$tools/$templates" templates/ios.zip > "$installed/ios.zip"
-    rm -- "$tools/$engine" "$tools/$templates" "$tools/$xcodegen"
+    downloads="$scratch/verified-godot"
+    template_sha=fd3280d10dc75356dded006f6f8813f40a5aebd32d128592b781256d8ffbdff4
+    mkdir -p "$tools" "$installed" "$downloads"
+    if [[ ! -f "$downloads/$engine" ]]; then
+        fetch "$base/$engine" c58a24e31d720be9d62f60cb5627c4e695fb72f21b0cfe1bc9ccaa9a3b3ba63e "$downloads/$engine"
+    fi
+    if [[ ! -f "$downloads/ios.zip" ]]; then
+        fetch "$base/$templates" f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011 "$tools/$templates"
+        unzip -p "$tools/$templates" templates/ios.zip > "$downloads/ios.zip"
+        rm -- "$tools/$templates"
+    fi
+    # Never execute cached data until both pinned archives verify. Keep only
+    # the iOS slice and the universal editor. Never cache a project or key.
+    printf '%s  %s\n' c58a24e31d720be9d62f60cb5627c4e695fb72f21b0cfe1bc9ccaa9a3b3ba63e "$downloads/$engine" \
+        "$template_sha" "$downloads/ios.zip" | shasum -a 256 -c -
+    ditto -x -k "$downloads/$engine" "$tools"
+    cp "$downloads/ios.zip" "$installed/ios.zip"
     test "$("$godot" --version)" = 4.7.2.stable.official.ed1daf0bf
-    architecture="$(uname -m)"
+}
+
+install_tools() {
+    local installed library entry slices
+    install_godot
+    install_xcodegen
+    installed="$HOME/Library/Application Support/Godot/export_templates/4.7.2.stable"
     {
         "$godot" --version
         "$tools/xcodegen/bin/xcodegen" --version
@@ -69,26 +103,27 @@ install_tools() {
             unzip -p "$installed/ios.zip" "$entry" > "$tools/$library.a"
             slices="$(xcrun lipo -archs "$tools/$library.a")"
             printf '%s %s\n' "$entry" "$slices"
-            [[ " $slices " == *" $architecture "* ]]
+            # The official 4.7.2 template ships an x86_64 simulator binary.
+            # build.sh supplies the same-revision arm64 slice when the export needs it.
             rm -- "$tools/$library.a"
         done
     } | tee "$evidence/godot-and-template.txt"
 }
 
 regressions() {
-    local test
+    python3 -B release/iap_catalog.py
     "$godot" --headless --path "$root" --editor --import --quit 2>&1 | tee "$evidence/import.log"
     "$godot" --headless --path "$root" --check-only --script res://release/ios/check_save.gd
-    for test in phase1 phase2 phase3 phase4 phase5; do
-        "$godot" --headless --fixed-fps 60 --path "$root" --script "res://tests/$test.gd" 2>&1 | tee "$evidence/$test.log"
+    "$godot" --headless --path "$root" --check-only --script res://ui/idle_screen.gd
+    for language in tr en; do
+        "$godot" --headless --path "$root" --script res://release/ios/check_save.gd \
+            -- "$scratch/fixtures/$language" "$language" 2>&1 | tee "$evidence/fixture-$language.log"
     done
-    "$godot" --headless --fixed-fps 60 --path "$root" --script res://tests/campaign_ui.gd \
-        -- "--ios-fixtures=$scratch/fixtures" 2>&1 | tee "$evidence/campaign-ui.log"
 }
 
 boot_phone() {
     local phone="$1"
-    xcrun simctl bootstatus "$phone" -b
+    python3 "$support" boot "$phone" 2>&1 | tee "$evidence/$phone-boot.log"
     if ! xcrun simctl status_bar "$phone" override --time 9:41 --batteryLevel 100; then
         printf '%s\n' 'Simulator status bar override was unavailable. Continuing with the device status bar.'
     fi
@@ -103,6 +138,7 @@ ui_test() {
         "-only-testing:AcceptanceUITests/AcceptanceTests/$method" \
         -resultBundlePath "$result" 2>&1 | tee "$evidence/$label-$method.log"; then
         if [[ -d "$result" ]]; then
+            ditto -c -k --keepParent "$result" "$evidence/$label-$method-failed.xcresult.zip" || true
             xcrun xcresulttool export attachments --path "$result" \
                 --output-path "$evidence/$label-$method-failed-attachments" || true
         fi
@@ -118,23 +154,49 @@ pngs() {
         "$width" "$height" "$@" | tee -a "$evidence/$label-pngs.txt"
 }
 
+prepare_harness() {
+    mkdir -p "$harness"
+    cp "$root/release/ios/acceptance/"* "$harness/"
+    cp "$root/release/ios/storekit/StoreBridge.swift" "$root/data/iap_products.json" "$harness/"
+    python3 "$root/release/ios/storekit/local_fixture.py" "$harness/iap_products.json" "$harness/LocalProducts.storekit"
+    (cd "$harness" && "$tools/xcodegen/bin/xcodegen" generate)
+}
+
 probe() {
     local label model phone runtime width height project xctestrun
     IFS=$'\t' read -r label model phone runtime width height < "$devices"
-    mkdir -p "$harness"
-    cp "$root/release/ios/acceptance/"* "$harness/"
-    (cd "$harness" && "$tools/xcodegen/bin/xcodegen" generate)
+    prepare_harness
     project="$harness/SonSigortaAcceptance.xcodeproj"
     xcrun swiftc "$root/release/ios/opaque_png.swift" -o "$tools/opaque_png"
     xcodebuild build-for-testing -project "$project" -scheme Acceptance -configuration Debug \
         -destination "id=$phone" -derivedDataPath "$harness/DerivedData" \
-        ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO 2>&1 | tee "$evidence/harness-build.log"
+        ARCHS="$(uname -m)" ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- 2>&1 | tee "$evidence/harness-build.log"
     xctestrun="$(find "$harness/DerivedData/Build/Products" -maxdepth 1 -name '*.xctestrun' -print)"
     test -f "$xctestrun"
     printf '%s\n' "$xctestrun" > "$scratch/xctestrun.txt"
-    boot_phone "$phone" 2>&1 | tee "$evidence/$label-boot.log"
-    ui_test "$phone" "$label" testHarnessProbe
-    pngs "$label" testHarnessProbe "$width" "$height" "$evidence/preflight" probe-touch
+
+}
+
+local_store() {
+    local label model phone runtime width height compatible
+    IFS=$'\t' read -r label model phone runtime width height < "$devices"
+    compatible="$scratch/storekit-phones.tsv"
+    # FB22237318 prevents command-line StoreKitTest on affected simulator runtimes.
+    if [[ "$runtime" == 26.[345]* && -d /Applications/Xcode_26.2.app/Contents/Developer ]] \
+            && python3 "$support" devices "$scratch/devices.json" 26.2 > "$compatible" \
+            && grep -Fq $'\t26.2\t' "$compatible"; then
+        export DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer
+        IFS=$'\t' read -r label model phone runtime width height < "$compatible"
+    fi
+    install_xcodegen
+    prepare_harness
+    { xcodebuild -version; printf 'iPhone 17 Pro, iOS %s, SDK %s\n' "$runtime" "$(xcrun --sdk iphonesimulator --show-sdk-version)"; } \
+        | tee "$evidence/storekit-$runtime-environment.txt"
+    boot_phone "$phone"
+    xcodebuild test -project "$harness/SonSigortaAcceptance.xcodeproj" -scheme StoreProof \
+        -destination "id=$phone" -derivedDataPath "$scratch/storekit-$runtime" -parallel-testing-enabled NO \
+        CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
+        -resultBundlePath "$scratch/storekit-$runtime.xcresult" 2>&1 | tee "$evidence/storekit-$runtime.log"
 }
 
 save_proof() {
@@ -144,7 +206,7 @@ save_proof() {
     "$godot" --headless --path "$root" --script res://release/ios/check_save.gd -- "$directory" "$phase"
 }
 
-pass_saved_progress() {
+configure_ui_target() {
     python3 - "$(cat "$scratch/xctestrun.txt")" "$1" <<'PY'
 import json
 import plistlib
@@ -152,53 +214,104 @@ from pathlib import Path
 import sys
 
 test_config = Path(sys.argv[1])
-record = next(json.loads(line) for line in Path(sys.argv[2]).read_text().splitlines() if line.startswith("{"))
 contents = plistlib.loads(test_config.read_bytes())
-for config in contents["TestConfigurations"]:
-    for target in config["TestTargets"]:
-        target.setdefault("EnvironmentVariables", {})["SON_SIGORTA_SAVED_PROGRESS"] = str(record["bread_progress"])
+if "TestConfigurations" in contents:
+    targets = [target for config in contents["TestConfigurations"] for target in config["TestTargets"]]
+else:
+    # Xcode uses the top-level target layout when the scheme has no test plan.
+    targets = [target for target in contents.values() if isinstance(target, dict) and "TestBundlePath" in target]
+if not targets:
+    raise SystemExit("No test targets found in the generated .xctestrun file")
+for target in targets:
+    if sys.argv[2]:
+        # SKTestSession in UI tests controls the app under test. The tiny probe
+        # host is not the Godot application making Product.products requests.
+        target["UITargetAppPath"] = sys.argv[2]
+        target["UITargetAppBundleIdentifier"] = "com.sonsigorta.game"
 with test_config.open("wb") as stream:
     plistlib.dump(contents, stream)
 PY
 }
 
 play_phone() {
-    local label="$1" phone="$2" width="$3" height="$4" app="$5"
-    local container
+    local label="$1" phone="$2" width="$3" height="$4" app="$5" container language method
     local captures="$store/$label"
     local results="$evidence/$label"
     mkdir -p "$results"
     boot_phone "$phone"
     xcrun simctl install "$phone" "$app"
-    ui_test "$phone" "$label" testFreshTurkishAndSave
-    save_proof "$phone" active | tee "$results/saved-active-v3.txt"
-    pass_saved_progress "$results/saved-active-v3.txt"
-    pngs "$label" testFreshTurkishAndSave "$width" "$height" "$results" menu-tr active-paused-tr
-    pngs "$label" testFreshTurkishAndSave "$width" "$height" "$captures/tr-TR" tr-01-cinar
-
-    ui_test "$phone" "$label" testResumeAndFirstPayment
-    save_proof "$phone" paid | tee "$results/first-payment-v3.txt"
-    pngs "$label" testResumeAndFirstPayment "$width" "$height" "$results" resumed-active-tr first-100-tr
-
-    # This test device belongs to the ephemeral hosted runner.
-    xcrun simctl uninstall "$phone" "$bundle"
-    xcrun simctl install "$phone" "$app"
-    ui_test "$phone" "$label" testFreshEnglish
-    pngs "$label" testFreshEnglish "$width" "$height" "$captures/en-US" en-01-cinar
-
     container="$(xcrun simctl get_app_container "$phone" "$bundle" data)"
-    capture_fixture() {
-        local district="$1" test="$2" order="$3"
+    trace_file="$container/Library/Caches/son-ads-events.txt"
+    if ! ui_test "$phone" "$label" testFreshIdle; then
+        xcrun simctl spawn "$phone" log show --last 3m --style compact \
+            --predicate 'process == "SonSigorta" AND (eventMessage CONTAINS "SCRIPT ERROR" OR eventMessage CONTAINS "ERROR:")' \
+            2>/dev/null | tail -25 || true
+        return 1
+    fi
+    save_proof "$phone" connected | tee "$results/connected.txt"
+    pngs "$label" testFreshIdle "$width" "$height" "$results" fresh-tr connected-tr
+    if [[ "${QA_DEVICE:-}" == pro-max-previews ]]; then
+        echo "Preview run only. The fresh connection initialized a disposable save. Resume and reward not retested."
+    else
+        ui_test "$phone" "$label" testResumeIdle
+        save_proof "$phone" resumed | tee "$results/resumed.txt"
+        pngs "$label" testResumeIdle "$width" "$height" "$results" resumed-tr
+        # The rewarded demo is never requested on a production build. Only a
+        # callback acknowledged by an actual V3.2 save counts as delivery.
+        if [[ -e "$trace_file" ]]; then
+            cp "$trace_file" "$results/ads-before-relaunch.txt"
+        fi
+        if [[ -e "$trace_file" ]] && grep -Fq "reward offline" "$trace_file"; then
+            pngs "$label" testResumeIdle "$width" "$height" "$results" native-presentation native-after
+            # XCTest terminates even if the SDK is still in front of the paused
+            # game. Reopen the same app container and let the native reward mailbox
+            # replay, without touching an ad, a close control or the save files.
+            if ! grep -q '^acknowledged' "$trace_file"; then
+                echo "Reopening the interrupted offline offer on the original profile."
+                xcrun simctl launch "$phone" "$bundle"
+                local end=$((SECONDS + 150))
+                until grep -q '^acknowledged' "$trace_file" || (( SECONDS >= end )); do sleep 2; done
+                cp "$trace_file" "$results/ads-replayed.txt"
+                xcrun simctl terminate "$phone" "$bundle" || true
+            fi
+            if ! save_proof "$phone" reward | tee "$results/reward.txt"; then
+                reward_failure=true
+                echo "::error::Offline callback received, but the isolated save did not claim it exactly once."
+            fi
+        fi
+    fi
+    if [[ "$label" == iphone-17-pro ]]; then
+        local next_phone
+        next_phone="$(awk -F '\t' '$1=="iphone-17-pro-max" {print $3}' "$devices")"
+        if [[ -n "$next_phone" ]]; then
+            python3 "$support" warm "$next_phone" "$scratch/warm-max.log"
+        fi
+    fi
+    for language in tr en; do
+        method="testPreview${language}"
         xcrun simctl terminate "$phone" "$bundle" >/dev/null 2>&1 || true
-        python3 "$support" fixture "$container" "$scratch/fixtures/$district" | tee -a "$results/fixture-scenes.txt"
-        ui_test "$phone" "$label" "$test"
-        pngs "$label" "$test" "$width" "$height" "$captures/tr-TR" "tr-$order-$district"
-        pngs "$label" "$test" "$width" "$height" "$captures/en-US" "en-$order-$district"
-    }
-    capture_fixture market testPreparedMarket 02
-    pngs "$label" testPreparedMarket "$width" "$height" "$results" en-large-feeder-plan en-large-return
-    capture_fixture pier testPreparedHarbor 03
-    capture_fixture industry testPreparedIndustry 04
+        python3 "$support" fixture "$container" "$scratch/fixtures/$language" | tee -a "$results/fixtures.txt"
+        cp "$trace_file" "$results/ads.txt" 2>/dev/null || true
+        if ! ui_test "$phone" "$label" "$method"; then
+            cp "$trace_file" "$results/ads.txt" 2>/dev/null || true
+            return 1
+        fi
+        pngs "$label" "$method" "$width" "$height" "$results" "$language-away" "$language-offer" "$language-upgrade" "$language-shop"
+        pngs "$label" "$method" "$width" "$height" "$captures/$language" "$language-cinar" "$language-plans"
+        if grep -Fq "Localized Remove Ads price visible" "$evidence/$label-$method.log"; then
+            pngs "$label" "$method" "$width" "$height" "$output/products/$label/$language" "$language-shop"
+        fi
+    done
+    if [[ -e "$trace_file" ]]; then
+        cp "$trace_file" "$results/ads.txt"
+        cat "$results/ads.txt"
+        if [[ "${QA_DEVICE:-}" != pro-max-previews ]] && ! grep -q "^acknowledged" "$results/ads.txt"; then
+            echo "::warning::No committed official rewarded ad on $label. Review SDK availability."
+        fi
+    else
+        echo "::error::No native ad bridge trace"
+        return 1
+    fi
 }
 
 game() {
@@ -213,13 +326,16 @@ game() {
         exit 2
     fi
     printf '::add-mask::%s\n' "$team"
-    local label model phone runtime width height app exported
+    select_phone
+    local label model phone runtime width height app exported reward_failure=false
     IFS=$'\t' read -r label model phone runtime width height < "$devices"
     SON_SIGORTA_GODOT="$godot" SON_SIGORTA_SIMULATOR_UDID="$phone" \
         bash release/ios/build.sh simulator-build 2>&1 | tee "$evidence/godot-xcode-build.log"
     exported="$(tail -n 1 "$evidence/godot-xcode-build.log")"
     app="$exported/DerivedData/Build/Products/Release-iphonesimulator/SonSigorta.app"
     test -d "$app"
+    codesign --force --deep --sign - "$app"
+    configure_ui_target "$app"
     if find "$app" -type f \( -name '*.save' -o -name '*.v3' -o -name '*.mobileprovision' \) | grep .; then
         printf '%s\n' 'Unexpected embedded test or signing data.' >&2
         exit 1
@@ -232,15 +348,24 @@ game() {
         play_phone "$label" "$phone" "$width" "$height" "$app"
         xcrun simctl shutdown "$phone"
     done < "$devices"
-    (cd "$store" && find . -name '*.png' -exec shasum -a 256 {} + | sort -k 2 > SHA256SUMS.txt)
-    printf '%s\n' 'Son Sigorta game acceptance and App Store captures passed.' >> "$GITHUB_STEP_SUMMARY"
+    if [[ -d "$store" ]]; then
+        (cd "$store" && find . -name '*.png' -exec shasum -a 256 {} + | sort -k 2 > SHA256SUMS.txt)
+    fi
+    [[ "$reward_failure" == false ]] || return 1
+    if [[ "${QA_DEVICE:-}" == pro-max-previews ]]; then
+        echo 'Preview only. Fresh connection and TR/EN captures completed. No resume or reward replay.' >> "$GITHUB_STEP_SUMMARY"
+    else
+        echo 'Idle app launch, resume and capture completed. Inspect ad, store and fixture evidence separately.' >> "$GITHUB_STEP_SUMMARY"
+    fi
 }
 
 case "${1:-}" in
     inventory) inventory ;;
+    godot-tools) install_godot ;;
     tools) install_tools ;;
     godot) regressions ;;
     probe) probe ;;
+    local-store) local_store ;;
     game) game ;;
-    *) printf 'Usage: %s inventory|tools|godot|probe|game\n' "$0" >&2; exit 2 ;;
+    *) printf 'Usage: %s inventory|tools|godot-tools|godot|probe|local-store|game\n' "$0" >&2; exit 2 ;;
 esac

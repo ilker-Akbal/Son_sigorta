@@ -36,24 +36,44 @@ def choose_devices(inventory_path, sdk):
             print(label, model, udid, ".".join(map(str, version)), width, height, sep="\t")
 
 
+def warm_simulator(udid, log):
+    # simctl boot asks CoreSimulator to start the device. Its process can
+    # outlive this step; bootstatus below remains the authoritative gate.
+    with log.open("wb") as stream:
+        subprocess.Popen(["xcrun", "simctl", "boot", udid], stdin=subprocess.DEVNULL,
+                         stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
+    print("Requested background simulator startup:", udid)
+
+
+def boot_simulator(udid):
+    # A stuck first boot must not consume the entire acceptance job.
+    try:
+        subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True, timeout=600)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(
+            f"::error::iPhone simulator boot exceeded 600 seconds (device {udid})."
+        ) from None
+
+
 def save_directory(container):
     container = container.resolve(strict=True)
-    slots = [path.resolve() for path in container.rglob("slot-?.save")]
+    slots = [path.resolve() for path in container.rglob("idle-v3-2/slot-?.save")]
     parents = {path.parent for path in slots if path.name in {"slot-a.save", "slot-b.save"}}
     if len(parents) != 1 or not next(iter(parents)).is_relative_to(container):
-        raise SystemExit("Expected one V3 save directory inside the isolated simulator data container.")
+        raise SystemExit("Expected one V3.2 save directory inside the isolated simulator data container.")
     return parents.pop()
 
 
 def write_fixture(container, fixture):
     destination = save_directory(container)
-    source = fixture / "slot-a.save"
-    envelope = json.loads(source.read_text(encoding="utf-8"))
-    if envelope["version"] != 3 or envelope["sequence"] != 1:
-        raise SystemExit("Expected a generated V3 fixture.")
-    shutil.copyfile(source, destination / "slot-a.save")
-    (destination / "slot-b.save").unlink(missing_ok=True)
-    print("Loaded generated fixture into the simulator only:", fixture.name)
+    sources = [fixture / "idle-v3-2" / ("slot-" + letter + ".save") for letter in "ab"]
+    for source in sources:
+        envelope = json.loads(source.read_text(encoding="utf-8"))
+        if envelope["version"] != 4 or envelope["sequence"] not in (1, 2):
+            raise SystemExit("Expected a generated V3.2 fixture in a two-slot envelope.")
+    for source in sources:
+        shutil.copyfile(source, destination / source.name)
+    print("Loaded generated V3.2 fixture into the simulator only:", fixture.name)
 
 
 def png_info(file):
@@ -90,6 +110,11 @@ def main():
     devices = commands.add_parser("devices")
     devices.add_argument("inventory", type=Path)
     devices.add_argument("sdk")
+    warm = commands.add_parser("warm")
+    warm.add_argument("udid")
+    warm.add_argument("log", type=Path)
+    boot = commands.add_parser("boot")
+    boot.add_argument("udid")
     locate = commands.add_parser("save-directory")
     locate.add_argument("container", type=Path)
     fixtures = commands.add_parser("fixture")
@@ -106,6 +131,10 @@ def main():
     match args.command:
         case "devices":
             choose_devices(args.inventory, args.sdk)
+        case "warm":
+            warm_simulator(args.udid, args.log)
+        case "boot":
+            boot_simulator(args.udid)
         case "save-directory":
             print(save_directory(args.container))
         case "fixture":

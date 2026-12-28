@@ -18,6 +18,7 @@ const PUMP_PORT := Vector2(410, 204)
 const TOWN_BUILDINGS := ["apartment", "bakery", "tram"]
 
 var flow: Dictionary = {}
+var grid_theme := ""
 var buildings := TOWN_BUILDINGS
 var market := false
 var pier := false
@@ -230,10 +231,16 @@ func _wires() -> void:
 		if _feeder(buildings[index]) == "B":
 			var endpoint := _port_position(index)
 			routes[index] = [Vector2(180, 239), Vector2(endpoint.x + 14, 239), Vector2(endpoint.x + 14, endpoint.y + 17), endpoint]
-		_path(routes[index], INK, 6)
+		var rim: Color = {"copper": Color("#733e26"), "night": Color("#202448")}.get(grid_theme, INK)
+		_path(routes[index], rim, 8 if not grid_theme.is_empty() else 6)
 	for index in range(routes.size()):
 		var blue := _feeder(buildings[index]) == "B"
-		_path(routes[index], Color("#557f80") if blue else CABLE, 3)
+		var wire := Color("#557f80") if blue else CABLE
+		if grid_theme == "copper":
+			wire = Color("#f1c191") if blue else Color("#da966d")
+		elif grid_theme == "night":
+			wire = Color("#b5cefa") if blue else Color("#b8a3d8")
+		_path(routes[index], wire, 3)
 	for index in range(routes.size()):
 		var id: String = buildings[index]
 		var status := _status(id)

@@ -1,14 +1,73 @@
 # Son Sigorta
 
+**Elektriği getir, işletmeleri büyüt, mahalleyi canlandır.**
+
+`feat/idle-rework` dalındaki V3.2, Godot 4.7.2 ile çalışır. Çınar, Pazar, İskele ve Sanayi aynı haritada 24 işletmeyi paylaşır. Windows’ta mobil ödemeler ve reklamlar kapalıdır. iOS’ta Ayarlar → Mağaza üzerinden kalıcı hakları geri yükleyebilirsin. [Destek](SUPPORT.md) · [Gizlilik](PRIVACY.md)
+
+## Oynama
+
+- Fırına dokunup ücretsiz elektriği bağla. Dört saniyede bir 8 para gelir. İlk yükseltmeyi ikinci ödemede alabilirsin.
+- Haritayı sürükle. Fare tekerleği veya iki parmakla yakınlaştır. Sol üstteki yer adına dokununca şehrin tamamını görürsün. Alttaki yer imleri kamerayı taşır. Sağ üstteki güç göstergesi merkez panelini açar.
+- Binaya dokunduğunda açılan panelde alım miktarını seç. Kısa gösterilen tutarların tamamı **i** düğmesindedir. Seviye artışı ek güç tüketmez. Merkez dolduğunda bağlı binalar çalışmayı sürdürür.
+- Çınar'ın altı binasını bağla. Bir puan veya daha fazlası biriktiğinde **Prestij** ile şebekeyi devredebilirsin. **Planlar** üzerinden kalıcı gelir ve güç etkilerini alabilirsin.
+
+- Planlar aynı listede fiyat sırasıyla açılır. Genel gelir için ilk dört kademe 12, 90, 700 ve 5.000 puandır. Sonraki fiyat her alımda iki katına çıkar.
+- Bir mahallenin altı binasını 200. seviyeye ulaştır. Ortadaki temele dokunup anıtı oyun parasıyla inşa et. Bu yatırım devirden sonra kalır ve o mahallenin üretim hızını ikiye katlar.
+- Hediye videolarını izlemek isteğe bağlıdır. Reklamları Kaldır alt bant ve otomatik tam ekran reklamları kapatır. Harcanmamış ücretli kredi devirde kalır.
+
+## Ekonomi ve kayıt
+
+[Prestij fiyatları, geri dönüş süreleri ve kayıt geçişi](IDLE_V3_1_RAPORU.md)
+
+- Giriş sahnesi `ui/idle.tscn`, oyun verileri `data/idle.json`, TR/EN metinleri `data/strings.json` ve `data/idle_strings.json` içindedir.
+- `sim/idle_money.gd` para ve puanları ondalık dizgelerle tam sayı olarak işler. `sim/idle_economy.gd` toplu teklifleri tekil fiyatların ön toplamından üretir. Son fiziksel aşama 200’dür. Gelir bonusları 50, 100, 200, 400, 600 ve sonraki her 200 seviyede devam eder.
+- Devirle verilen her puan otomatik gelir çarpanına 3 ekler. Puan harcamak bu gücü azaltmaz. `sim/idle_curves.gd` içindeki `threshold` ve `points` aynı dördüncü dereceden eşik ile tam sayılı tersini kullanır. `data/idle_points.json` sadece eski V3 hakları için okunur.
+- Üretim döngüsü bittiğinde kasa ve prestije uygun kazanç birlikte artar. Seviye veya plan satın alındığında eski oranla biriken tutar ve döngü evresi korunur. Oyunun kapalı olduğu sürenin en fazla sekiz saati ödenir.
+- `user://idle-v3-2/` iki kayıt yuvası kullanır. Geçişte önce V3.1, yoksa V3 ve V2 kontrol edilir. Eski döneme ait süre eski oranla kapatılır. Kazanç ve o andaki puan hakkı bir kez sabitlenir. Eski bedellerle alınan planlar, harcanabilir ve bekleyen puanlar, kesirler, ayarlar ve satın alma hakları taşınır. Önceki kayıtlar değişmez.
+- V2 yoksa V1 kaydı salt okunur. Eski para, seviyeler, ayarlar ve tema hakları kopyalanır. Bağlı binaları besleyecek en küçük merkez kurulur. V1 geçiş geliri prestije sayılmaz.
+- Sağlam V4 kampanyası varsa Ayarlar'da tek seferlik onaylı aktarım sunulur. Dil, ses, erişilebilirlik ayarları ve tema hakları taşınır. Eski kasa, kampanya ilerlemesi, işlem geçmişi ve bekleyen siparişler V4'te korunur. Makbuzlar ile sipariş kayıtları taşınır. Yalnızca henüz teslim edilmemiş krediler ortak kasaya eklenir.
+
+## Yerel doğrulama
+
+Windows'ta `Windows RC2` dışa aktarma ayarına çıkış yolu olarak `build/idle-v3-2/windows/SonSigorta.exe` verilir. V3 ayrı klasörde kalır. Aşağıdaki Godot betiklerini proje kökünde `godot --path . --script res://tests/<ad>.gd` ile çalıştırabilirsin. İlk üç betik için `--headless` kullanılabilir.
+
+| Betik | Kapsam |
+| --- | --- |
+| `idle_ads` | Yalıtılmış sağlayıcı ile zamanlama, tekil ödeme ve kayıt kesintileri |
+| `idle_iap` | Yalıtılmış mağaza ile satın alma, geri yükleme, iade ve ortak kasa |
+| `idle_v32_ui` | Plan odağı, dört anıt, TR/EN büyük metin ve mağaza görünümü |
+| `idle_sim` | Döngüler, plan ve devir işlemleri, kayıt geçişi, kesintili yazma ve eski haklar |
+| `idle_curves` | Tam sayı eşikleri, tek yuvarlama, kesirli döngüler ve büyük puan bakiyeleri |
+| `idle_pacing` | Hızlandırılmış erken ve ileri ekonomi senaryoları |
+| `idle_ui` | Normal düğmeler ve harita girişleriyle izole kayıtlı akış. Görüntü almak için `-- --screens=<mutlak-dizin>` eklenir |
+| `idle_stages` | 96 bina görünümü ve ödeme hareketleri. Grafik sürücüsü ve `-- --screens=<mutlak-dizin>` gerekir |
+| `idle_city_perf` | 24 aktif binalı harita. `--resolution 480x854 --disable-vsync --fixed-fps 60` ile iki kamera görünümünü karşılaştırır |
+
+`python -B tests/idle_points.py` eski V3 eşiklerini bağımsız olarak doğrular. `--write` tabloyu yeniden üretir. `tests/idle_reference.py` eski V2 referansını korur. Sürekli gelirle hesaplanan eski satın alma süreleri V3.1 döngüleri için kabul ölçütü değildir.
+
+## Önceki kampanya ve yayın belgeleri
+
+Aşağıdaki bölümler `release/rc2-storekit-testflight` dalındaki kampanyaya aittir. Kampanyanın giriş sahnesi `main.tscn` korunmuştur.
+
 Son Sigorta, bir mahallenin elektrik şebekesini yönettiğin dikey ekranlı bir 2D oyundur. Dört mahallelik kampanya Çınar’daki ilk ekmek siparişinden Sanayi Bölgesi’nde Çift Vardiya’ya uzanır. Son final Şebeke Ustası rozetini ve serbest mahalle dönüşünü açar. Oyun Godot 4.7.2 ve GDScript ile geliştirildi. Ayarlardan Türkçe veya İngilizce seçilebilir.
 
-## 1.0.0 RC1
+## 1.0.0 RC2
+
+iPhone sürümü 1.0.0 (4) TestFlight iç testinde. [Teslim ve doğrulama sonuçları](IAP_TEST_REPORT.md)
+
+Dört mahalleyi ve tüm finalleri ücretsiz oynayabilirsin. iPhone’da ana menüden veya duraklatma ekranından **Mağaza**’yı aç. Bakır ve Gece temalarını harita üzerinde inceleyebilirsin. İlk mahalle devrinden sonra kasa paketleri de açılır. Paketi seç, paranın gideceği mahalleyi ve yeni bakiyeyi kontrol et. Fiyatı App Store gösterir. Prestij çarpanı bu paketlere uygulanmaz.
+
+Kalıcı temaları aynı Apple hesabıyla **Satın almaları geri yükle** üzerinden geri alabilirsin. Kullanılan kasa paketleri yeniden verilmez. Kampanya ve mahalle bakiyeleri cihazda saklanır. Windows ve Android’de mevcut temaların varsa **Hat temaları** bölümünden değiştirebilirsin.
+
+Apple’da üç kasa paketinin ve iki temanın TR/EN metinleri, Türkiye baz fiyatları ve inceleme görselleri kayıtlı. Uygulama ve beş ürün 175 ülke ve bölge için tanımlı. [Ürün kataloğu](IAP_PRODUCT_CATALOG.md) · [Yayın kontrol listesi](IAP_RELEASE_CHECKLIST.md) · [Satın alma testleri](IAP_TEST_REPORT.md) · [iPhone kabulü](release/ios/README.md)
+
+## 1.0.0 RC1 dağıtımı
 
 Windows x64 ZIP’ini yeni bir klasöre çıkar ve içindeki `SonSigorta.exe`yi aç. Android release AAB’si yerel doğrulamadan geçti ve upload imzası bekliyor. Pixel 8 APK seti yerel test imzalıdır. 0.5.0’dan kayıt yükseltmesinde aynı debug sertifikasını kullanan QA APK’sı gerekir.
 
 [Windows dağıtım ZIP’i](build/releases/1.0.0-RC1/windows/SonSigorta-1.0.0-RC1-Windows-x64.zip) · [Çıktı listesi](build/releases/1.0.0-RC1/CIKTILAR.md) · [Faz 6 raporu](FAZ6_RAPORU.md) · [iPhone derleme kılavuzu](build/releases/1.0.0-RC1/ios/IOS_DERLEME.md)
 
-Özel GitHub deposundaki iPhone kabulü, Godot 4.7.2 ve Xcode ile elle başlatılabilir. Uygulamanın normal dokunma akışını ve App Store görüntülerini XCTest ile doğrular. [iPhone simülatör kabulü](release/ios/README.md)
+GitHub Actions üzerinden iPhone kabulü, Godot 4.7.2 ve Xcode ile elle başlatılabilir. Uygulamanın normal dokunma akışını ve App Store görüntülerini XCTest ile doğrular. [iPhone simülatör kabulü](release/ios/README.md)
 
 ## Windows’ta geliştir
 
@@ -66,16 +125,20 @@ $godot = 'C:\Dev\Godot\Godot_v4.7.2-stable_win64_console.exe'
 & $godot --headless --fixed-fps 60 --path . --script res://tests/campaign_ui.gd
 & $godot --headless --fixed-fps 60 --path . --script res://tests/phase4.gd
 & $godot --headless --fixed-fps 60 --path . --script res://tests/phase5.gd
-$release = 'build/releases/1.0.0-RC1'
+& $godot --headless --fixed-fps 60 --path . --script res://tests/iap.gd
+python -B -m unittest discover -s tests -p test_play_verifier.py
+python -B release/iap_catalog.py
+$release = 'build/releases/1.0.0-RC2'
 New-Item -ItemType Directory -Force -Path "$release/windows", "$release/android" | Out-Null
-& $godot --headless --path . --export-release 'Windows RC1' "$release/windows/SonSigorta.exe"
-& $godot --headless --path . --export-debug 'Android QA RC1' "$release/android/SonSigorta-1.0.0-RC1-QA-debug.apk"
-& $godot --headless --path . --export-release 'Android Release RC1' "$release/android/SonSigorta-1.0.0-RC1-unsigned.aab"
+& $godot --headless --path . --export-release 'Windows RC2' "$release/windows/SonSigorta.exe"
+& $godot --headless --path . --export-debug 'Android QA RC2' "$release/android/SonSigorta-QA.apk"
+& $godot --headless --path . --export-debug 'Android Release RC2' "$release/android/debug.aab"
+& $godot --headless --path . --export-release 'Android Release RC2' "$release/android/release.aab"
 ```
 
 Godot 4.7.2 dışa aktarma şablonlarını kur. Android için editöre JDK 17 ve SDK yolunu göster. Release AAB, Godot’un **Install Android Build Template** komutuyla kurulan Gradle şablonunu, Android API 36, Build Tools 36.1.0 ve NDK 29.0.14206865’i kullanır. ZIP şablonunu elle açarsan editörün Android kaynaklarına içe aktarma yan dosyaları yazmaması için `android/.gdignore` dosyasını oluştur. QA APK’sını yerel debug anahtarı imzalar. [Android dışa aktarma kılavuzu](https://docs.godotengine.org/en/4.7/tutorials/export/exporting_for_android.html) · [AAB doğrulaması ve imza](build/releases/1.0.0-RC1/android/ANDROID_DOGRULAMA.md)
 
-Simülasyon testleri geçici kayıt diziniyle çalışır. Masaüstünde izole bir profil açmak için `SON_SIGORTA_TEST_SAVE_DIR` ortam değişkenini boş bir mutlak dizine ayarla. Normal kayıt Godot’un `user://` dizinindeki iki V3 yuvasını kullanır. Android 1.0.0 sürüm kodu 6 ve paket kimliği `com.sonsigorta.game` ile mevcut V3 biçimini okur.
+Simülasyon testleri geçici kayıt diziniyle çalışır. Masaüstünde izole bir profil açmak için `SON_SIGORTA_TEST_SAVE_DIR` ortam değişkenini boş bir mutlak dizine ayarla. Oyun `user://` dizinindeki iki yuvayı kullanır. RC2, V1–V3 kayıtlarını V4’e geçirir. Android 1.0.0 sürüm kodu 7, paket kimliği `com.sonsigorta.game`.
 
 Mahalleler, işler, ekipmanlar ve fiyatlar [data/grid.json](data/grid.json) dosyasında, TR/EN metinleri [data/strings.json](data/strings.json) dosyasındadır. [Faz 5 raporu](FAZ5_RAPORU.md) · [Faz 4 raporu](FAZ4_RAPORU.md) · [Faz 3 raporu](FAZ3_RAPORU.md) · [Faz 2 teslimi](FAZ2_RAPORU.md) · [Faz 1 teslimi](FAZ1_RAPORU.md) · [Yol haritası](ROADMAP.md)
 

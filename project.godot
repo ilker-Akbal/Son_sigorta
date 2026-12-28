@@ -3,9 +3,9 @@ config_version=5
 [application]
 
 config/name="Son Sigorta"
-config/description="A neighborhood power-grid management game."
+config/description="Elektriği getir, işletmeleri büyüt, mahalleyi canlandır."
 config/version="1.0.0"
-run/main_scene="res://main.tscn"
+run/main_scene="res://ui/idle.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://art/icon.png"
 config/use_custom_user_dir=true
@@ -21,6 +21,10 @@ window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=1
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/GodotGooglePlayBilling/plugin.cfg", "res://addons/SonAds/plugin.cfg")
+
 [debug]
 
 file_logging/enable_file_logging=false
@@ -35,5 +39,5 @@ renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/default_filters/use_nearest_mipmap_filter=false
 textures/vram_compression/import_etc2_astc=true
-environment/defaults/default_clear_color=Color(0.078, 0.145, 0.125, 1)
+environment/defaults/default_clear_color=Color(0.064, 0.112, 0.20, 1)
 

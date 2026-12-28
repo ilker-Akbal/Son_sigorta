@@ -29,6 +29,8 @@ func apply(action: String, value: Variant = "") -> bool:
 	if not changed:
 		game.state = before
 		return false
+	if action in ["transfer", "visit"]:
+		GridGame.IAPLedger.settle_owed(game.state)
 	save_error = store.commit(game.state)
 	if save_error != OK:
 		game.state = before
@@ -40,6 +42,11 @@ func apply(action: String, value: Variant = "") -> bool:
 func _apply(action: String, value: Variant) -> bool:
 	var settings: Dictionary = game.state.profile.settings
 	match action:
+		"shop_theme":
+			if value != "" and (not GridGame.IAPLedger.products.get(value, {}).has("theme") or not GridGame.IAPLedger.owns(game.state.shop, value)):
+				return false
+			game.state.shop.selected = value
+			return true
 		"new":
 			game.new_campaign()
 			return true
