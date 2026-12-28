@@ -210,6 +210,17 @@ final class AcceptanceTests: XCTestCase {
     func testFreshIdle() throws {
         let screen = try launch("tr", freshConsent: true)
         try screen.requirePublishedConsent()
+        try connectFirstBuilding(screen)
+    }
+
+    @MainActor
+    func testPreviewSeed() throws {
+        let screen = try launch("tr", listing: true)
+        try connectFirstBuilding(screen)
+    }
+
+    @MainActor
+    private func connectFirstBuilding(_ screen: GameScreen) throws {
         settle(3)
         let first = try screen.waitFor("elektriği", in: 0.55...0.98, exact: false)
         keep(first, as: "fresh-tr")
@@ -259,7 +270,7 @@ final class AcceptanceTests: XCTestCase {
         session.clearTransactions()
         defer { session.clearTransactions() }
 
-        var screen = try launch(language)
+        var screen = try launch(language, listing: true)
         let next = english ? "Continue" : "Devam"
         let plans = english ? "Plans" : "Planlar"
         let locate = english ? "Locate" : "Haritada bul"
