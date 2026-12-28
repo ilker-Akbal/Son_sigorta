@@ -252,10 +252,21 @@ async function place(api, context, row, photos, write) {
     if (!row) return;
     const read = () => api(pathOf(row) + "/placements", {"filter[placementType]": placementType, include: "image", sort: "placementGroupPosition"});
     function validate(placements) {
-        requireThat(placements.length <= expected.length && placements.every((p, i) =>
-            p.attributes.placementGroup === context.placementGroup && p.attributes.placementType === placementType &&
-            p.attributes.state === "PARENT_PREPARE_FOR_SUBMISSION" &&
-            expected[i] && p.relationships.image.data.id === expected[i].id), "Preserving existing or unverified screenshots");
+        // Apple controls placement order. Only accept distinct image IDs from
+        // this locale's approved set. Never replace or reorder an editor's work.
+        const found = new Set();
+        for (const p of placements) {
+            const id = p.relationships?.image?.data?.id;
+            const index = expected.findIndex(asset => asset && asset.id === id);
+            const groupMatches = p.attributes.placementGroup === context.placementGroup;
+            const typeMatches = p.attributes.placementType === placementType;
+            console.log(row.attributes.locale, "placement", index < 0 ? "unknown" : photos[index].attributes.referenceName,
+                "group matches", groupMatches, "type matches", typeMatches, "state", p.attributes.state);
+            requireThat(index >= 0 && !found.has(id) && typeMatches && groupMatches &&
+                p.attributes.state === "PARENT_PREPARE_FOR_SUBMISSION", "Preserving existing or unverified screenshots");
+            found.add(id);
+        }
+        return found;
     }
     async function readReady(minimum = 0) {
         let rows = await read();
@@ -264,20 +275,19 @@ async function place(api, context, row, photos, write) {
             await delay(2000);
             rows = await read();
         }
-        validate(rows);
-        return rows;
+        return validate(rows);
     }
     const existing = await readReady();
-    console.log(row.attributes.locale, "verified screenshots", existing.length, "of", photos.length);
+    console.log(row.attributes.locale, "verified screenshots", existing.size, "of", photos.length);
     if (!write) return;
-    for (const image of expected.slice(existing.length)) {
+    for (const image of expected.filter(asset => !existing.has(asset.id))) {
         await api("/v1/appAssetLibraryPlacements", {}, "POST", {type: "appAssetLibraryPlacements",
             attributes: {placementType, placementGroup: context.placementGroup},
             relationships: {image: relation(image), appStoreVersionLocalization: relation(row)}});
     }
     const confirmed = await readReady(photos.length);
-    requireThat(confirmed.length === photos.length, "Screenshot placement incomplete");
-    console.log(row.attributes.locale, "confirmed draft iPhone screenshots", confirmed.length);
+    requireThat(confirmed.size === photos.length, "Screenshot placement incomplete");
+    console.log(row.attributes.locale, "confirmed draft iPhone screenshots", confirmed.size);
 }
 
 async function reconcile(api, photos, write) {
