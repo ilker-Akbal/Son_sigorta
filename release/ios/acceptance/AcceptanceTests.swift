@@ -163,7 +163,9 @@ final class AcceptanceTests: XCTestCase {
         screen.app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "tr" ? "tr_TR" : "en_US"]
         if listing { screen.app.launchEnvironment["SON_CAPTURE_WITHOUT_ADS"] = "1" }
         screen.app.launch()
-        _ = try screen.wait("Idle game or offline dialog", for: 75) { frame in
+        // The Intel runner sometimes spends over 90 seconds rendering the
+        // first frame and warming Vision. Keep the normal early exit.
+        _ = try screen.wait("Idle game or offline dialog", for: 300) { frame in
             ["Prestij", "Prestige", "Planlar", "Plans", "Sen yokken", "While you were away"].contains {
                 frame.find($0, exact: false) != nil
             }
