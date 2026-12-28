@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import re
 import shutil
 import struct
@@ -10,6 +11,54 @@ from pathlib import Path
 
 IPHONES = {"iPhone 17 Pro": ("iphone-17-pro", 1206, 2622),
            "iPhone 17 Pro Max": ("iphone-17-pro-max", 1320, 2868)}
+
+
+def simulator_inventory():
+    result = subprocess.run(["xcrun", "simctl", "list", "--json"], check=True,
+                            capture_output=True, text=True, timeout=30)
+    return json.loads(result.stdout)
+
+
+def exact_device(inventory, model, version):
+    types = [item for item in inventory.get("devicetypes", [])
+             if item.get("name") == model
+             and item.get("identifier", "").startswith("com.apple.CoreSimulator.SimDeviceType.")]
+    if len(types) != 1:
+        raise SystemExit(f"Expected one installed simulator device type for {model}; found {len(types)}.")
+    runtimes = [item for item in inventory.get("runtimes", [])
+                if item.get("version") == version and item.get("isAvailable") is True
+                and item.get("identifier", "").startswith("com.apple.CoreSimulator.SimRuntime.iOS-")]
+    if len(runtimes) != 1:
+        raise SystemExit(f"Expected one available iOS {version} simulator runtime; found {len(runtimes)}.")
+    device_type, runtime = types[0]["identifier"], runtimes[0]["identifier"]
+    named = [item for item in inventory.get("devices", {}).get(runtime, [])
+             if item.get("name") == model and item.get("isAvailable") is True]
+    if len(named) > 1 or any(item.get("deviceTypeIdentifier") != device_type for item in named):
+        raise SystemExit(f"Ambiguous or mismatched {model} devices on iOS {version}.")
+    return device_type, runtime, named[0] if named else None
+
+
+def ensure_device(label, version):
+    models = [model for model, details in IPHONES.items() if details[0] == label]
+    if len(models) != 1 or not re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?", version):
+        raise SystemExit("Expected an exact supported iPhone label and iOS runtime version.")
+    model = models[0]
+    device_type, runtime, existing = exact_device(simulator_inventory(), model, version)
+    if existing:
+        print(f"Using existing {model} on iOS {version}: {existing['udid']}")
+        return
+    if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
+        raise SystemExit("Creating the required simulator is limited to a disposable GitHub-hosted Actions runner.")
+    result = subprocess.run(["xcrun", "simctl", "create", model, device_type, runtime],
+                            check=True, capture_output=True, text=True, timeout=60)
+    udid = result.stdout.strip()
+    if not re.fullmatch(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}", udid):
+        raise SystemExit("simctl create did not return one device UDID.")
+    verified_type, verified_runtime, created = exact_device(simulator_inventory(), model, version)
+    if (verified_type != device_type or verified_runtime != runtime or created is None
+            or created.get("udid") != udid):
+        raise SystemExit(f"The created {model} was not available on the exact iOS {version} runtime.")
+    print(f"Created {model} on iOS {version}: {udid}")
 
 
 def choose_devices(inventory_path, sdk):
@@ -110,6 +159,9 @@ def main():
     devices = commands.add_parser("devices")
     devices.add_argument("inventory", type=Path)
     devices.add_argument("sdk")
+    ensure = commands.add_parser("ensure-device")
+    ensure.add_argument("label", choices=[details[0] for details in IPHONES.values()])
+    ensure.add_argument("version")
     warm = commands.add_parser("warm")
     warm.add_argument("udid")
     warm.add_argument("log", type=Path)
@@ -131,6 +183,8 @@ def main():
     match args.command:
         case "devices":
             choose_devices(args.inventory, args.sdk)
+        case "ensure-device":
+            ensure_device(args.label, args.version)
         case "warm":
             warm_simulator(args.udid, args.log)
         case "boot":
@@ -145,3 +199,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

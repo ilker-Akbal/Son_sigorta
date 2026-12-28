@@ -21,12 +21,13 @@ on:
           - metadata-apply
         default: simulator
       mac_host:
-        description: macOS runner architecture
+        description: Apple build environment
         type: choice
         options:
           - arm64
           - intel
-        default: arm64
+          - xcode27
+        default: xcode27
       qa_device:
         description: Scope for isolated iPhone checks
         type: choice
@@ -39,7 +40,7 @@ on:
       build_number:
         description: Unused iOS device CFBundleVersion (checked before upload)
         type: string
-        default: '6'
+        default: '7'
       capture_run:
         description: Reviewed simulator run ID for optional screenshot operations
         type: string
@@ -139,14 +140,25 @@ jobs:
 
   storekit:
     if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'simulator' || inputs.operation == 'local-store')
-    runs-on: ${{ inputs.mac_host == 'intel' && 'macos-26-intel' || 'macos-26' }}
+    runs-on: ${{ inputs.mac_host == 'xcode27' && 'xcode-27' || inputs.mac_host == 'intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Select and verify the requested Apple toolchain
+        env:
+          SON_SIGORTA_MAC_HOST: ${{ inputs.mac_host }}
+          SON_SIGORTA_IOS_OPERATION: ${{ inputs.operation }}
+        run: bash release/ios/select_toolchain.sh "$SON_SIGORTA_MAC_HOST" "$SON_SIGORTA_IOS_OPERATION"
       - name: Inventory Xcode and available StoreKitTest simulators
-        run: bash release/ios/runner.sh inventory
+        env:
+          SON_SIGORTA_MAC_HOST: ${{ inputs.mac_host }}
+        run: |
+          if [[ "$SON_SIGORTA_MAC_HOST" == xcode27 ]]; then
+            python3 release/ios/runner_support.py ensure-device iphone-17-pro 27.2
+          fi
+          bash release/ios/runner.sh inventory
       - name: Verify local StoreKit transactions, finish, restore and refund
         run: bash release/ios/runner.sh local-store
       - name: Retain StoreKit test results and tool versions
@@ -159,7 +171,7 @@ jobs:
           retention-days: 14
   iphone:
     if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'simulator' || inputs.operation == 'iphone-ui' || inputs.operation == '')
-    runs-on: ${{ inputs.mac_host == 'intel' && 'macos-26-intel' || 'macos-26' }}
+    runs-on: ${{ inputs.mac_host == 'xcode27' && 'xcode-27' || inputs.mac_host == 'intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 95
     env:
       QA_DEVICE: ${{ inputs.qa_device }}
@@ -167,10 +179,26 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Select and verify the requested Apple toolchain
+        env:
+          SON_SIGORTA_MAC_HOST: ${{ inputs.mac_host }}
+          SON_SIGORTA_IOS_OPERATION: ${{ inputs.operation }}
+        run: bash release/ios/select_toolchain.sh "$SON_SIGORTA_MAC_HOST" "$SON_SIGORTA_IOS_OPERATION"
       - name: Inventory Xcode and installed iPhones
         id: inventory
+        env:
+          SON_SIGORTA_MAC_HOST: ${{ inputs.mac_host }}
+          SON_SIGORTA_QA_DEVICE: ${{ inputs.qa_device }}
         run: |
-          if [[ -d /Applications/Xcode_26.2.app/Contents/Developer ]]; then
+          if [[ "$SON_SIGORTA_MAC_HOST" == xcode27 ]]; then
+            python3 release/ios/runner_support.py ensure-device iphone-17-pro 27.2
+            case "$SON_SIGORTA_QA_DEVICE" in
+              pro-previews) ;;
+              both|pro-max|pro-max-previews)
+                python3 release/ios/runner_support.py ensure-device iphone-17-pro-max 27.2 ;;
+              *) echo "Unsupported iPhone capture scope." >&2; exit 2 ;;
+            esac
+          elif [[ -d /Applications/Xcode_26.2.app/Contents/Developer ]]; then
             export DEVELOPER_DIR=/Applications/Xcode_26.2.app/Contents/Developer
             echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           fi
@@ -260,15 +288,20 @@ jobs:
   device:
     name: ${{ inputs.operation == 'app-store' && 'Upload Son Sigorta production build' || inputs.operation == 'testflight' && 'Upload to Son Sigorta TestFlight' || 'Verify iPhone device archive' }}
     if: github.event_name == 'workflow_dispatch' && (inputs.operation == 'device-archive' || (inputs.operation == 'testflight' && github.actor == 'ilker-Akbal' && contains(fromJSON('["refs/heads/feat/idle-rework","refs/heads/release/idle-store-146"]'), github.ref)) || (inputs.operation == 'app-store' && github.actor == 'ilker-Akbal' && github.ref == 'refs/heads/release/idle-store-146'))
-    runs-on: ${{ inputs.mac_host == 'intel' && 'macos-26-intel' || 'macos-26' }}
+    runs-on: ${{ inputs.operation == 'app-store' && 'xcode-27' || inputs.mac_host == 'xcode27' && 'xcode-27' || inputs.mac_host == 'intel' && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 35
     env:
       SON_SIGORTA_APPLE_TEAM_ID: ${{ vars.SON_SIGORTA_APPLE_TEAM_ID }}
-      SON_SIGORTA_IOS_BUILD: ${{ inputs.build_number || '6' }}
+      SON_SIGORTA_IOS_BUILD: ${{ inputs.build_number || '7' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - name: Select and verify the requested Apple toolchain
+        env:
+          SON_SIGORTA_MAC_HOST: ${{ inputs.mac_host }}
+          SON_SIGORTA_IOS_OPERATION: ${{ inputs.operation }}
+        run: bash release/ios/select_toolchain.sh "$SON_SIGORTA_MAC_HOST" "$SON_SIGORTA_IOS_OPERATION"
       - name: Restore the pinned universal editor and iOS template
         id: godot-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
