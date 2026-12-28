@@ -19,10 +19,22 @@ export SON_SIGORTA_TEST_SAVE_DIR="$scratch/isolated-profile"
 touch "$root/build/.gdignore"
 
 select_phone() {
-    if [[ "${QA_DEVICE:-}" == pro-max* ]] && grep -q '^iphone-17-pro-max' "$devices"; then
-        grep '^iphone-17-pro-max' "$devices" > "$scratch/selected.tsv"
-        cp "$scratch/selected.tsv" "$devices"
+    local selected
+    case "${QA_DEVICE:-}" in
+        pro-previews) selected=iphone-17-pro ;;
+        pro-max*) selected=iphone-17-pro-max ;;
+        *) return ;;
+    esac
+    awk -F '\t' -v selected="$selected" '$1==selected' "$devices" > "$scratch/selected.tsv"
+    if [[ ! -s "$scratch/selected.tsv" ]]; then
+        echo "::error::Required capture device is unavailable: $selected" >&2
+        return 1
     fi
+    cp "$scratch/selected.tsv" "$devices"
+}
+
+preview_scope() {
+    [[ "${QA_DEVICE:-}" == pro-previews || "${QA_DEVICE:-}" == pro-max-previews ]]
 }
 
 inventory() {
@@ -250,7 +262,7 @@ play_phone() {
     fi
     save_proof "$phone" connected | tee "$results/connected.txt"
     pngs "$label" testFreshIdle "$width" "$height" "$results" fresh-tr connected-tr
-    if [[ "${QA_DEVICE:-}" == pro-max-previews ]]; then
+    if preview_scope; then
         echo "Preview run only. The fresh connection initialized a disposable save. Resume and reward not retested."
     else
         ui_test "$phone" "$label" testResumeIdle
@@ -328,7 +340,7 @@ print(f"Ad permission ordering checked: {starts} SDK starts after resolved UMP a
 if not starts:
     print("No SDK start observed; permission ordering alone does not verify ad availability.")
 PY
-        if [[ "${QA_DEVICE:-}" != pro-max-previews ]] && ! grep -q "^acknowledged" "$results/ads.txt"; then
+        if ! preview_scope && ! grep -q "^acknowledged" "$results/ads.txt"; then
             echo "::warning::No committed official rewarded ad on $label. Review SDK availability."
         fi
     else
@@ -378,7 +390,7 @@ game() {
         (cd "$output/products" && find . -name '*.png' -exec shasum -a 256 {} + | sort -k 2 > SHA256SUMS.txt)
     fi
     [[ "$reward_failure" == false ]] || return 1
-    if [[ "${QA_DEVICE:-}" == pro-max-previews ]]; then
+    if preview_scope; then
         echo 'Preview only. Fresh connection and TR/EN captures completed. No resume or reward replay.' >> "$GITHUB_STEP_SUMMARY"
     else
         echo 'Idle app launch, resume and capture completed. Inspect ad, store and fixture evidence separately.' >> "$GITHUB_STEP_SUMMARY"

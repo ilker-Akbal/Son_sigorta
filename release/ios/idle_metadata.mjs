@@ -19,6 +19,7 @@ const groups = [
 const images = "appAssetLibraryImages";
 const placementType = "APP_SCREENSHOT";
 const category = "APP_SCREENSHOTS_AND_PREVIEWS";
+const captureProfile = {device: "iphone-17-pro", width: 1206, height: 2622};
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 const relation = ({type, id}) => ({data: {type, id}});
 class Guard extends Error {}
@@ -36,12 +37,13 @@ function pathOf(row) {
 
 function validateCopy() {
     const docs = "https://github.com/ilker-Akbal/Son_sigorta/blob/feat/idle-rework/";
+    const privacy = "https://github.com/ilker-Akbal/Son_sigorta/blob/release/idle-store-146/PRIVACY.md";
     for (const locale of locales) {
         const a = listing[locale];
         for (const key of groups.flatMap(group => group.fields)) {
             requireThat(typeof a[key] === "string" && a[key].trim(), "Empty field " + locale + " " + key);
         }
-        requireThat(a.supportUrl === docs + "SUPPORT.md" && a.privacyPolicyUrl === docs + "PRIVACY.md", "Unexpected URLs");
+        requireThat(a.supportUrl === docs + "SUPPORT.md" && a.privacyPolicyUrl === privacy, "Unexpected URLs");
         requireThat(a.subtitle.length <= 30 && a.description.length <= 4000 && Buffer.byteLength(a.keywords) <= 100 &&
                     a.keywords.split(",").every(word => word.trim().length > 2), "Listing length outside Apple limits");
         console.log(locale, "description length", a.description.length, "subtitle length", a.subtitle.length,
@@ -52,8 +54,8 @@ function validateCopy() {
 function validatePNG(bytes) {
     requireThat(bytes.length > 45 && bytes.subarray(0, 8).toString("hex") === "89504e470d0a1a0a" &&
         bytes.toString("ascii", 12, 16) === "IHDR" && bytes.readUInt32BE(8) === 13 &&
-        bytes.readUInt32BE(16) === 1320 && bytes.readUInt32BE(20) === 2868 &&
-        bytes[24] === 8 && bytes[25] === 2, "Expected a 1320x2868 RGB iPhone 17 Pro Max capture");
+        bytes.readUInt32BE(16) === captureProfile.width && bytes.readUInt32BE(20) === captureProfile.height &&
+        bytes[24] === 8 && bytes[25] === 2, "Expected a native 1206x2622 RGB iPhone 17 Pro capture");
     let data = false;
     for (let pos = 8; pos + 12 <= bytes.length;) {
         const length = bytes.readUInt32BE(pos);
@@ -87,19 +89,20 @@ function approvedImages() {
         const lang = locale.slice(0, 2);
         for (const scene of ["cinar", "plans"]) {
             const file = lang + "-" + scene;
-            const path = "iphone-17-pro-max/" + lang + "/" + file + ".png";
+            const path = captureProfile.device + "/" + lang + "/" + file + ".png";
             const bytes = read(path);
             const sha = digest(bytes);
             const entry = one(entries.filter(line => line.endsWith("  ./" + path)), "approved capture");
             requireThat(entry === sha + "  ./" + path, "Capture digest mismatch");
             validatePNG(bytes);
             const referenceName = "SonSigorta-v32-" + file + "-" + sha.slice(0, 24);
-            captures.push({locale, sha, bytes, attributes: {fileName: referenceName + ".png",
+            captures.push({locale, sha, bytes, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20),
+                attributes: {fileName: referenceName + ".png",
                 fileSize: bytes.length, category, referenceName}});
         }
     }
     requireThat(new Set(captures.map(c => c.sha)).size === 4, "Duplicate screenshots");
-    console.log("Four verified RGB captures from the iPhone 17 Pro Max artifact");
+    console.log("Four verified RGB captures from the iPhone 17 Pro artifact");
     return captures;
 }
 
@@ -184,12 +187,14 @@ async function changes(api, parents) {
 }
 
 async function screenshotTarget(api, photos) {
+    const {width, height} = one([...new Map(photos.map(photo =>
+        [photo.width + "x" + photo.height, {width: photo.width, height: photo.height}])).values()], "capture dimensions");
     const library = await api(base + "/assetLibrary");
     requireThat(library.type === "appAssetLibraries", "Missing App Asset Library");
     const refs = await api("/v1/appAssetLibraryRefData", {"filter[features]": "APP_STORE_VERSIONS"});
     const ref = one(refs, "asset reference catalog").attributes;
-    const spec = one(ref.imageSpecs.filter(s => s.dimensions.minWidth === 1320 && s.dimensions.maxWidth === 1320 &&
-        s.dimensions.minHeight === 2868 && s.dimensions.maxHeight === 2868 && s.mimeTypes.includes("image/png") &&
+    const spec = one(ref.imageSpecs.filter(s => s.dimensions.minWidth === width && s.dimensions.maxWidth === width &&
+        s.dimensions.minHeight === height && s.dimensions.maxHeight === height && s.mimeTypes.includes("image/png") &&
         s.compatiblePlacementTypes.includes(placementType) && photos.every(photo => photo.bytes.length <= s.maxFileSize)), "portrait iPhone spec");
     const rule = one(ref.placementTypes.filter(t => t.placementTypeId === placementType &&
         t.acceptsAssetCategories.includes(category)), "screenshot rule");
@@ -251,7 +256,10 @@ async function place(api, context, row, photos, write) {
         expected.push(asset);
     }
     if (!row) return;
-    const read = () => api(pathOf(row) + "/placements", {"filter[placementType]": placementType, include: "image", sort: "placementGroupPosition"});
+    // Validate and fill only the selected size group; preserve other sizes.
+    const read = async () => (await api(pathOf(row) + "/placements", {
+        "filter[placementType]": placementType, include: "image", sort: "placementGroupPosition"
+    })).filter(p => p.attributes.placementGroup === context.placementGroup);
     function validate(placements) {
         requireThat(placements.length <= expected.length && placements.every((p, i) =>
             p.attributes.placementGroup === context.placementGroup && p.attributes.placementType === placementType &&

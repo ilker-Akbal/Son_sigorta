@@ -67,8 +67,10 @@ function reviewedProducts(directory, approved) {
     const entries = manifest.toString().split(/\r?\n/);
     // One original English review image per product, from the same accepted run.
     return products.map(product => {
-        const path = "iphone-17-pro-max/en/en-iap-" + product.key + ".png";
+        const path = "iphone-17-pro/en/en-iap-" + product.key + ".png";
         const png = readCapture(root, path);
+        check(png.readUInt32BE(16) === 1206 && png.readUInt32BE(20) === 2622,
+            "Expected a native iPhone 17 Pro product capture.");
         const sha = hash(png);
         const lines = entries.filter(line => line.endsWith("  ./" + path));
         check(lines.length === 1 && lines[0] === sha + "  ./" + path, "Product capture digest mismatch: " + product.key);
