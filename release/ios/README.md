@@ -16,6 +16,8 @@
 | `metadata-plan` / `metadata-apply` | [Yeni idle metinlerini](idle_listing.json) ve isteğe bağlı görselleri sırasıyla kontrol eder veya izin verilen alanlara uygular. |
 | `review-remove-ads` | İşlenmiş yeni build için yalnız Reklamları Kaldır inceleme görselini ve inceleme notunu kaydeder. |
 
+Yalnız ekran geçişleri ve görseller değiştiğinde `iphone-ui` ile `qa_device=pro-max-previews` seçilebilir. Bu kip geçici kayıt klasörünü oluşturmak için ilk bağlantıyı yapar. Ardından TR ve EN şehir, plan ve mağaza ekranlarını simülatöre özel kayıtlarla açar. Yeniden açılış ve ödül testi atlanır. Bu sonuç tek başına reklam ödülü teslimini doğrulamaz.
+
 TestFlight için önce `apple-status` çalıştır. Apple’ın bildirdiği en yüksek build numarasını aşan, kullanılmamış bir numara seç. Yükleme sırasında bağlantı kesilirse sonucu aynı salt okunur işlemle kontrol et. Yinelenen numaralar ikinci kez yüklenmez. İç test daveti, fiziksel telefona yükleme ve cihazdaki Sandbox ödemesi ayrı doğrulamalardır. Bu iş akışı App Review başvurusu veya herkese açık yayın yapmaz.
 
 ## Derleme ve imza
