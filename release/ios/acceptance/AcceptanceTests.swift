@@ -172,10 +172,12 @@ private struct GameScreen {
         app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
     }
 
-    func scrollShopUp() {
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.74))
-        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.51))
-        start.press(forDuration: 0.15, thenDragTo: end)
+    func scrollShopUp(attempt: Int) {
+        // 17 Pro portrait: use the vertical scrollbar thumb, outside purchase buttons.
+        let x: CGFloat = [0.920, 0.916, 0.924][attempt % 3]
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.497))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.62))
+        start.press(forDuration: 0.3, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.4)
     }
 }
 
@@ -364,10 +366,11 @@ final class AcceptanceTests: XCTestCase {
         for product in products {
             var gestures = 0
             while !pricedCard(frame, title: product.title) && gestures < 7 {
-                screen.scrollShopUp()
+                screen.scrollShopUp(attempt: gestures)
                 settle(1)
                 frame = try screen.read()
                 gestures += 1
+                print("Shop scroll", gestures, frame.words.map { $0.text })
             }
             XCTAssertTrue(pricedCard(frame, title: product.title), "Product and localized price missing: \(product.key)")
             keep(frame, as: "\(language)-iap-\(product.key)")
