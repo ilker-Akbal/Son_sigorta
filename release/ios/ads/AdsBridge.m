@@ -49,6 +49,23 @@ static void trace(NSString *line) {
     [log writeData:[[line stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding]];
     [log closeFile];
 }
+// Isolated transport fault for the simulator's offline test only. This
+// protocol cannot return consent information or any HTTP response.
+@interface SonUMPOfflineProtocol : NSURLProtocol
+@end
+@implementation SonUMPOfflineProtocol
++ (BOOL)canInitWithRequest:(NSURLRequest *)request {
+    return [request.URL.host.lowercaseString isEqualToString:@"fundingchoicesmessages.google.com"];
+}
++ (NSURLRequest *)canonicalRequestForRequest:(NSURLRequest *)request { return request; }
+- (void)startLoading {
+    dispatch_async(dispatch_get_main_queue(), ^{ trace(@"UMP transport offline"); });
+    [self.client URLProtocol:self didFailWithError:[NSError errorWithDomain:NSURLErrorDomain
+        code:NSURLErrorNotConnectedToInternet userInfo:nil]];
+}
+- (void)stopLoading {}
+@end
+
 // Never dump NSError, userInfo, URLs, vendor strings or device identifiers.
 // Match the numeric codes to the pinned UMPError.h, not localized text.
 static void traceError(NSString *stage, NSError *error) {
@@ -186,6 +203,9 @@ static void tracePresenter(UIViewController *vc) {
     if ([NSProcessInfo.processInfo.environment[@"SON_CAPTURE_WITHOUT_ADS"] isEqualToString:@"1"]) {
         trace(@"listing capture without ad requests");
         return;
+    }
+    if ([NSProcessInfo.processInfo.environment[@"SON_TEST_UMP_OFFLINE"] isEqualToString:@"1"]) {
+        [NSURLProtocol registerClass:SonUMPOfflineProtocol.class];
     }
     // start's existing guard makes this first-install reset run only once.
     if ([NSProcessInfo.processInfo.environment[@"SON_TEST_UMP_FRESH_EEA"] isEqualToString:@"1"]) {

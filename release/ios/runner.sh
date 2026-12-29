@@ -21,7 +21,7 @@ touch "$root/build/.gdignore"
 select_phone() {
     local selected
     case "${QA_DEVICE:-}" in
-        pro-previews) selected=iphone-17-pro ;;
+        pro-previews|pro-ump-diagnostic) selected=iphone-17-pro ;;
         pro-max*) selected=iphone-17-pro-max ;;
         *) return ;;
     esac
@@ -245,6 +245,27 @@ with test_config.open("wb") as stream:
 PY
 }
 
+check_offline_launch() {
+    local phone="$1" label="$2" width="$3" height="$4" app="$5" results="$6" file
+    xcrun simctl uninstall "$phone" "$bundle"
+    xcrun simctl install "$phone" "$app"
+    file="$(xcrun simctl get_app_container "$phone" "$bundle" data)/Library/Caches/son-ads-events.txt"
+    if ui_test "$phone" "$label" testUnavailableNetwork; then
+        pngs "$label" testUnavailableNetwork "$width" "$height" "$results" offline-play offline-shop
+    else
+        acceptance_failure=true
+    fi
+    cp "$file" "$results/ads-offline.txt"
+    cat "$results/ads-offline.txt"
+    if ! grep -qx "UMP transport offline" "$file" ||
+       ! grep -q "^UMP update failed " "$file" ||
+       ! grep -qx "UMP canRequestAds=0" "$file" ||
+       grep -Eq "^(ATT request|GMA |request |ready |banner ready|UMP canRequestAds=1)" "$file"; then
+        echo "::error::Missing isolated network failure or unexpected request before eligibility"
+        acceptance_failure=true
+    fi
+}
+
 play_phone() {
     local label="$1" phone="$2" width="$3" height="$4" app="$5" container language method
     local captures="$store/$label"
@@ -254,7 +275,9 @@ play_phone() {
     if ! preview_scope; then
         # Separate, clean installations. A failure in one language must still
         # leave diagnostics for the other. No consent/ATT state is pre-granted.
-        for language in en tr; do
+        local languages=(en tr)
+        if [[ "${QA_DEVICE:-}" == pro-ump-diagnostic ]]; then languages=(tr); fi
+        for language in "${languages[@]}"; do
             method=testEnglishConsent
             if [[ "$language" == tr ]]; then method=testFreshIdle; fi
             xcrun simctl uninstall "$phone" "$bundle" >/dev/null 2>&1 || true
@@ -290,6 +313,11 @@ play_phone() {
                 acceptance_failure=true
             fi
         done
+        if [[ "${QA_DEVICE:-}" == pro-ump-diagnostic ]]; then
+            check_offline_launch "$phone" "$label" "$width" "$height" "$app" "$results"
+            [[ "$acceptance_failure" == false ]] || return 1
+            return 0
+        fi
         [[ "$acceptance_failure" == false ]] || return 1
     else
         xcrun simctl install "$phone" "$app"
@@ -441,7 +469,9 @@ game() {
         (cd "$output/products" && find . -name '*.png' -exec shasum -a 256 {} + | sort -k 2 > SHA256SUMS.txt)
     fi
     [[ "$reward_failure" == false ]] || return 1
-    if preview_scope; then
+    if [[ "${QA_DEVICE:-}" == pro-ump-diagnostic ]]; then
+        echo 'Diagnostic only. Turkish cold start and UMP transport failure on Pro.' >> "$GITHUB_STEP_SUMMARY"
+    elif preview_scope; then
         echo 'Preview only. Fresh connection and TR/EN captures completed. No resume or reward replay.' >> "$GITHUB_STEP_SUMMARY"
     else
         echo 'Idle app launch, resume and capture completed. Inspect ad, store and fixture evidence separately.' >> "$GITHUB_STEP_SUMMARY"

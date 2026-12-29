@@ -36,6 +36,7 @@ on:
           - pro-max
           - pro-max-previews
           - pro-previews
+          - pro-ump-diagnostic
         default: both
       build_number:
         description: Unused iOS device CFBundleVersion (checked before upload)
@@ -51,7 +52,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: son-sigorta-ios-${{ inputs.operation || 'device-archive' }}
+  group: son-sigorta-ios-${{ inputs.operation == 'iphone-ui' && inputs.qa_device == 'pro-ump-diagnostic' && 'ump-diagnostic' || inputs.operation || 'device-archive' }}
   cancel-in-progress: false
 
 jobs:
@@ -193,7 +194,7 @@ jobs:
           if [[ "$SON_SIGORTA_MAC_HOST" == xcode27 ]]; then
             python3 release/ios/runner_support.py ensure-device iphone-17-pro 27.2
             case "$SON_SIGORTA_QA_DEVICE" in
-              pro-previews) ;;
+              pro-previews|pro-ump-diagnostic) ;;
               both|pro-max|pro-max-previews)
                 python3 release/ios/runner_support.py ensure-device iphone-17-pro-max 27.2 ;;
               *) echo "Unsupported iPhone capture scope." >&2; exit 2 ;;

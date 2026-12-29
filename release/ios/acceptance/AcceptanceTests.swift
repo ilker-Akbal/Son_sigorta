@@ -217,11 +217,12 @@ final class AcceptanceTests: XCTestCase {
     }
 
     @MainActor
-    private func launch(_ language: String, listing: Bool = false, freshConsent: Bool = false) throws -> GameScreen {
+    private func launch(_ language: String, listing: Bool = false, freshConsent: Bool = false, offline: Bool = false) throws -> GameScreen {
         let screen = GameScreen(app: XCUIApplication(), language: language)
         screen.app.launchArguments = ["-AppleLanguages", "(\(language))", "-AppleLocale", language == "tr" ? "tr_TR" : "en_US"]
         if listing { screen.app.launchEnvironment["SON_CAPTURE_WITHOUT_ADS"] = "1" }
         if freshConsent { screen.app.launchEnvironment["SON_TEST_UMP_FRESH_EEA"] = "1" }
+        if offline { screen.app.launchEnvironment["SON_TEST_UMP_OFFLINE"] = "1" }
         screen.app.launch()
         // The Intel runner sometimes spends over 90 seconds rendering the
         // first frame and warming Vision. Keep the normal early exit.
@@ -290,6 +291,32 @@ final class AcceptanceTests: XCTestCase {
         settle(3)
         let back = try screen.waitFor("Ad privacy options", exact: false)
         keep(back, as: "settings-return-en")
+        screen.app.terminate()
+    }
+
+    @MainActor
+    func testUnavailableNetwork() throws {
+        let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "LocalProducts", withExtension: "storekit"))
+        let session = try SKTestSession(contentsOf: fixture)
+        session.storefront = "TUR"
+        session.locale = Locale(identifier: "tr_TR")
+        defer { session.clearTransactions() }
+        let screen = try launch("tr", freshConsent: true, offline: true)
+        settle(5)
+        try screen.tap("elektriği", in: 0.55...0.98, exact: false)
+        settle(2)
+        let board = try screen.waitFor("Haritada bul", in: 0.55...0.98, exact: false)
+        keep(board, as: "offline-play")
+        let tab = try XCTUnwrap(board.find("Planlar", in: 0...0.16, exact: false))
+        screen.tap(x: 0.93, y: tab.y)
+        settle(2)
+        try screen.tap("Reklamları Kaldır", in: 0.20...0.50, exact: false)
+        settle(2)
+        let shop = try screen.wait("Shop after a failed UMP request", for: 65) {
+            $0.find("geri yükle", in: 0.55...0.97, exact: false) != nil &&
+            $0.find("Reklamları Kaldır", in: 0.10...0.46, exact: false) != nil
+        }
+        keep(shop, as: "offline-shop")
         screen.app.terminate()
     }
 
