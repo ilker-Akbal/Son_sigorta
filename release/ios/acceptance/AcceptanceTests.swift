@@ -141,7 +141,9 @@ private struct GameScreen {
         let alert = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
         guard alert.exists else { return }
         for label in ["Ask App Not to Track", "Uygulamadan Beni Takip Etmemesini İste"] {
-            let decline = alert.buttons[label]
+            // iOS 27.2 exposes the same tracking-denial button as both
+            // parent and child. Scope firstMatch to the exact refusal label.
+            let decline = alert.buttons.matching(NSPredicate(format: "label == %@", label)).firstMatch
             if decline.exists {
                 evidence(XCUIScreen.main.screenshot(), "att-before-refusal")
                 print("Visible ATT control \(label)")
