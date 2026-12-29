@@ -251,23 +251,62 @@ play_phone() {
     local results="$evidence/$label"
     mkdir -p "$results"
     boot_phone "$phone"
-    xcrun simctl install "$phone" "$app"
-    container="$(xcrun simctl get_app_container "$phone" "$bundle" data)"
-    trace_file="$container/Library/Caches/son-ads-events.txt"
-    method=testFreshIdle
-    if preview_scope; then
+    if ! preview_scope; then
+        # Separate, clean installations. A failure in one language must still
+        # leave diagnostics for the other. No consent/ATT state is pre-granted.
+        for language in en tr; do
+            method=testEnglishConsent
+            if [[ "$language" == tr ]]; then method=testFreshIdle; fi
+            xcrun simctl uninstall "$phone" "$bundle" >/dev/null 2>&1 || true
+            xcrun simctl install "$phone" "$app"
+            xcrun simctl privacy "$phone" reset all "$bundle"
+            container="$(xcrun simctl get_app_container "$phone" "$bundle" data)"
+            trace_file="$container/Library/Caches/son-ads-events.txt"
+            [[ ! -e "$trace_file" ]] || { echo "::error::Expected a fresh application container"; return 1; }
+            local scope="$results/$language"
+            mkdir -p "$scope"
+            if ui_test "$phone" "$label" "$method"; then
+                pngs "$label" "$method" "$width" "$height" "$scope" ump-consent-before-refusal ump-after-tap test-banner
+                if grep -Fq "Tapped the native ATT refusal" "$evidence/$label-$method.log"; then
+                    pngs "$label" "$method" "$width" "$height" "$scope" att-before-refusal
+                fi
+                if [[ "$language" == en ]]; then
+                    pngs "$label" "$method" "$width" "$height" "$scope" foreground-en settings-en privacy-options-en settings-return-en
+                fi
+            else
+                xcrun simctl io "$phone" screenshot "$scope/fresh-failed.png" || true
+                acceptance_failure=true
+            fi
+            if [[ -e "$trace_file" ]]; then
+                cp "$trace_file" "$scope/ads.txt"
+                cat "$scope/ads.txt"
+                python3 release/ios/check_consent.py "$scope/ads.txt" "$language" || acceptance_failure=true
+                if [[ "$language" == en ]] && ! grep -q '^UMP options closed' "$scope/ads.txt"; then
+                    echo "::error::No completion of user-requested privacy options"
+                    acceptance_failure=true
+                fi
+            else
+                echo "::error::Missing native $language trace"
+                acceptance_failure=true
+            fi
+        done
+        [[ "$acceptance_failure" == false ]] || return 1
+    else
+        xcrun simctl install "$phone" "$app"
+        container="$(xcrun simctl get_app_container "$phone" "$bundle" data)"
+        trace_file="$container/Library/Caches/son-ads-events.txt"
         method=testPreviewSeed
         echo "Store preview only. Published UMP refusal is a separate full acceptance check." >> "$GITHUB_STEP_SUMMARY"
-    fi
-    if ! ui_test "$phone" "$label" "$method"; then
-        if [[ -e "$trace_file" ]]; then
-            cp "$trace_file" "$results/ads-fresh-failed.txt" || true
+        if ! ui_test "$phone" "$label" "$method"; then
+            if [[ -e "$trace_file" ]]; then
+                cp "$trace_file" "$results/ads-fresh-failed.txt" || true
+            fi
+            xcrun simctl io "$phone" screenshot "$results/fresh-failed.png" || true
+            xcrun simctl spawn "$phone" log show --last 3m --style compact \
+                --predicate 'process == "SonSigorta" AND (eventMessage CONTAINS "SCRIPT ERROR" OR eventMessage CONTAINS "ERROR:")' \
+                2>/dev/null | tail -25 || true
+            return 1
         fi
-        xcrun simctl io "$phone" screenshot "$results/fresh-failed.png" || true
-        xcrun simctl spawn "$phone" log show --last 3m --style compact \
-            --predicate 'process == "SonSigorta" AND (eventMessage CONTAINS "SCRIPT ERROR" OR eventMessage CONTAINS "ERROR:")' \
-            2>/dev/null | tail -25 || true
-        return 1
     fi
     save_proof "$phone" connected | tee "$results/connected.txt"
     pngs "$label" "$method" "$width" "$height" "$results" fresh-tr connected-tr
@@ -308,23 +347,25 @@ play_phone() {
             python3 "$support" warm "$next_phone" "$scratch/warm-max.log"
         fi
     fi
-    for language in tr en; do
-        method="testPreview${language}"
-        xcrun simctl terminate "$phone" "$bundle" >/dev/null 2>&1 || true
-        python3 "$support" fixture "$container" "$scratch/fixtures/$language" | tee -a "$results/fixtures.txt"
-        cp "$trace_file" "$results/ads.txt" 2>/dev/null || true
-        if ! ui_test "$phone" "$label" "$method"; then
+    if preview_scope; then
+        for language in tr en; do
+            method="testPreview${language}"
+            xcrun simctl terminate "$phone" "$bundle" >/dev/null 2>&1 || true
+            python3 "$support" fixture "$container" "$scratch/fixtures/$language" | tee -a "$results/fixtures.txt"
             cp "$trace_file" "$results/ads.txt" 2>/dev/null || true
-            return 1
-        fi
-        pngs "$label" "$method" "$width" "$height" "$results" "$language-away" "$language-offer" "$language-upgrade" "$language-shop"
-        pngs "$label" "$method" "$width" "$height" "$captures/$language" "$language-cinar" "$language-plans"
-        if grep -Fq "All six localized products captured without purchasing" "$evidence/$label-$method.log"; then
-            pngs "$label" "$method" "$width" "$height" "$output/products/$label/$language" "$language-shop" \
-                "$language-iap-remove-ads" "$language-iap-cash250" "$language-iap-cash750" \
-                "$language-iap-cash2000" "$language-iap-theme-copper" "$language-iap-theme-night"
-        fi
-    done
+            if ! ui_test "$phone" "$label" "$method"; then
+                cp "$trace_file" "$results/ads.txt" 2>/dev/null || true
+                return 1
+            fi
+            pngs "$label" "$method" "$width" "$height" "$results" "$language-away" "$language-offer" "$language-upgrade" "$language-shop"
+            pngs "$label" "$method" "$width" "$height" "$captures/$language" "$language-cinar" "$language-plans"
+            if grep -Fq "All six localized products captured without purchasing" "$evidence/$label-$method.log"; then
+                pngs "$label" "$method" "$width" "$height" "$output/products/$label/$language" "$language-shop" \
+                    "$language-iap-remove-ads" "$language-iap-cash250" "$language-iap-cash750" \
+                    "$language-iap-cash2000" "$language-iap-theme-copper" "$language-iap-theme-night"
+            fi
+        done
+    fi
     if [[ -e "$trace_file" ]]; then
         cp "$trace_file" "$results/ads.txt"
         cat "$results/ads.txt"
@@ -350,7 +391,8 @@ if not starts:
     print("No SDK start observed; permission ordering alone does not verify ad availability.")
 PY
         if ! preview_scope && ! grep -q "^acknowledged" "$results/ads.txt"; then
-            echo "::warning::No committed official rewarded ad on $label. Review SDK availability."
+            echo "::error::No committed official rewarded ad on $label. Review SDK availability."
+            return 1
         fi
     else
         echo "::error::No native ad bridge trace"
@@ -371,7 +413,7 @@ game() {
     fi
     printf '::add-mask::%s\n' "$team"
     select_phone
-    local label model phone runtime width height app exported reward_failure=false
+    local label model phone runtime width height app exported reward_failure=false acceptance_failure=false
     IFS=$'\t' read -r label model phone runtime width height < "$devices"
     SON_SIGORTA_GODOT="$godot" SON_SIGORTA_SIMULATOR_UDID="$phone" \
         bash release/ios/build.sh simulator-build 2>&1 | tee "$evidence/godot-xcode-build.log"

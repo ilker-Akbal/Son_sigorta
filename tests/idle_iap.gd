@@ -5,6 +5,8 @@ extends SceneTree
 const Fixtures = preload("res://tests/iap.gd")
 const Session = preload("res://sim/idle_session.gd")
 const Ledger = preload("res://sim/iap_ledger.gd")
+const Ads = preload("res://sim/idle_ads.gd")
+const AdFixtures = preload("res://tests/idle_ads.gd")
 const Play = preload("res://sim/store_android.gd")
 const REMOVE = Ledger.REMOVE_ADS
 const COPPER = Fixtures.COPPER
@@ -141,13 +143,45 @@ func _restore(clean: String) -> void:
 	path = clean
 	_reopen()
 	_expect(not _owns(REMOVE), "No entitlement on a new installation without evidence")
+	# Replay the game-facing failure events from run 88. This tests the
+	# consuming controllers only, without claiming any UMP or ATT decision.
+	var ads := Ads.new(game)
+	var bridge := AdFixtures.Mailbox.new()
+	bridge.ready = false
+	ads.bridge = bridge
+	ads.start()
+	shop.changed.connect(func(): ads.set_store(shop.busy(), NOW))
+	bridge.events.append({"type": "opened", "placement": "privacy"})
+	ads.poll(NOW)
+	_expect(game.native_active and not shop.can_buy(REMOVE), "No checkout over a privacy dialog")
+	bridge.events.append({"type": "failed", "placement": "privacy"})
+	ads.poll(NOW)
+	shop.open()
+	_expect(not game.native_active and game.buy("bakery", NOW) and shop.can_buy(REMOVE), "Privacy failure leaves play and shop available")
+	_expect(ads.quote("income").is_empty() and bridge.presentations.is_empty(), "No provider offer on failure")
 	shop.restore()
+	_expect(shop.busy() and ads.flow == "store", "Ad unavailability does not prevent restore")
 	mock.receipt("ads-2", REMOVE, "", false, true)
 	mock.receipt("theme-1", COPPER, "", false, true)
 	mock.receipt("cash-1", CASH, "", false, true)
 	mock.store_event.emit({"event": "ownership", "ids": ["ads-2", "theme-1"]})
+	_expect(ads.removed() and not bridge.banner and not game.native_active, "Restored entitlement suppresses banner on returning from store")
 	_reopen()
 	_expect(_owns(REMOVE) and _owns(COPPER) and game.state.balance == "0" and game.state.paid == "0", "Only verified permanent benefits restore after reinstall")
+	ads = Ads.new(game)
+	ads.bridge = bridge
+	ads.start()
+	ads.bubble(true)
+	var later := NOW + 300000
+	game.tick(later)
+	_expect(game.buy("bakery", later) and ads.bubble(true) == "", "Production and upgrade proceed without an ad")
+	bridge.ready = true
+	_expect(not bridge.banner and not ads.transition("reset", later) and not ads.transition("monument", later) and bridge.presentations.is_empty(), "Restored purchase blocks eligible automatic placements after restart")
+	_expect(ads.bubble(true) == "income" and ads.accept(ads.quote("income"), later), "Restored purchase keeps voluntary rewards available")
+	if bridge.presentations.size() == 1:
+		bridge.send("closed")
+		ads.poll(later)
+		_expect(game.state.ads.income_ms == 0 and game.state.ads.claimed.is_empty(), "Early close with Remove Ads gives no reward")
 
 
 func _play_finalization() -> void:

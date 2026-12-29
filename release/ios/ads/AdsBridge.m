@@ -49,6 +49,38 @@ static void trace(NSString *line) {
     [log writeData:[[line stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding]];
     [log closeFile];
 }
+// Never dump NSError, userInfo, URLs, vendor strings or device identifiers.
+// Match the numeric codes to the pinned UMPError.h, not localized text.
+static void traceError(NSString *stage, NSError *error) {
+    NSString *reason = @"unclassified";
+    BOOL ump = [error.domain isEqualToString:UMPErrorDomain];
+    if (ump) {
+        switch (error.code) {
+            case UMPRequestErrorCodeInternal: reason = @"update internal"; break;
+            case UMPRequestErrorCodeInvalidAppID: reason = @"invalid app ID"; break;
+            case UMPRequestErrorCodeNetwork: reason = @"update network"; break;
+            case UMPRequestErrorCodeMisconfiguration: reason = @"message configuration"; break;
+            case UMPFormErrorCodeInternal: reason = @"form internal"; break;
+            case UMPFormErrorCodeAlreadyUsed: reason = @"form reused"; break;
+            case UMPFormErrorCodeUnavailable: reason = @"form unavailable"; break;
+            case UMPFormErrorCodeTimeout: reason = @"form load timed out"; break;
+            case UMPFormErrorCodeInvalidViewController: reason = @"invalid presenting controller"; break;
+        }
+    }
+    BOOL network = [error.domain isEqualToString:NSURLErrorDomain];
+    if (network) reason = error.code == NSURLErrorTimedOut ? @"network timeout" : @"network error";
+    trace([NSString stringWithFormat:@"UMP %@ failed domain=%@ code=%ld reason=%@", stage,
+        ump || network ? error.domain : @"other", (long)error.code, reason]);
+}
+
+static void tracePresenter(UIViewController *vc) {
+    UIWindow *window = vc.viewIfLoaded.window;
+    trace([NSString stringWithFormat:@"UMP presenter main=%d active=%d foreground=%d key=%d attached=%d root=%d blocked=%d",
+        NSThread.isMainThread, UIApplication.sharedApplication.applicationState == UIApplicationStateActive,
+        window.windowScene && window.windowScene.activationState == UISceneActivationStateForegroundActive,
+        window.isKeyWindow, window != nil, vc && vc == window.rootViewController,
+        vc.presentedViewController != nil || vc.isBeingDismissed || vc.isBeingPresented]);
+}
 #else
 #define trace(...) ((void)0)
 #endif
@@ -148,6 +180,7 @@ static void trace(NSString *line) {
     if (_started) return;
     _started = YES;
 #if TARGET_OS_SIMULATOR
+    trace(@"session start");
     // A second, isolated listing capture uses the actual no-fill layout.
     // No test units, simulated ownership or synthetic callbacks in that run.
     if ([NSProcessInfo.processInfo.environment[@"SON_CAPTURE_WITHOUT_ADS"] isEqualToString:@"1"]) {
@@ -168,6 +201,7 @@ static void trace(NSString *line) {
 }
 
 - (void)activated:(NSNotification *)notification {
+    trace(@"app active");
     if (!_requestingTracking) _trackingDismissed = NO;
     [self syncTrackingStatus];
     if (_consentReady && !_updatingConsent && !_consenting && !_requestingTracking) [self applyConsent];
@@ -185,6 +219,7 @@ static void trace(NSString *line) {
 }
 
 - (void)resigned:(NSNotification *)notification {
+    trace(@"app inactive");
     // Stop banner refresh and discard cached creatives before Settings can
     // change ATT. An already earned reward keeps its original local receipt.
     [self invalidateAds];
@@ -217,6 +252,7 @@ static void trace(NSString *line) {
     _updatingConsent = YES;
     _consentReady = NO;
 #if TARGET_OS_SIMULATOR
+    trace(@"UMP update request");
     UMPRequestParameters *parameters = [UMPRequestParameters new];
     if ([NSProcessInfo.processInfo.environment[@"SON_TEST_UMP_FRESH_EEA"] isEqualToString:@"1"]) {
         // Simulators are UMP test devices; no device identifier is needed.
@@ -232,6 +268,7 @@ static void trace(NSString *line) {
         completionHandler:^(NSError *error) {
             self->_updatingConsent = NO;
 #if TARGET_OS_SIMULATOR
+            if (error) traceError(@"update", error);
             UMPConsentInformation *info = UMPConsentInformation.sharedInstance;
             trace([NSString stringWithFormat:@"UMP update status=%ld form=%ld",
                 (long)info.consentStatus, (long)info.formStatus]);
@@ -255,6 +292,9 @@ static void trace(NSString *line) {
 
 - (void)consentForm:(BOOL)options {
     UIViewController *vc = root();
+#if TARGET_OS_SIMULATOR
+    tracePresenter(vc);
+#endif
     if (!vc || vc.presentedViewController || [self busy]) {
         if (!options) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{
             [self consentForm:NO];
@@ -267,7 +307,19 @@ static void trace(NSString *line) {
     if (options) [self invalidateAds];
     [self refreshBanner];
     [self send:@"opened" details:@{@"placement":@"privacy"}];
+#if TARGET_OS_SIMULATOR
+    NSString *stage = options ? @"options" : @"form";
+    trace([NSString stringWithFormat:@"UMP %@ request", stage]);
+    NSTimeInterval began = NSProcessInfo.processInfo.systemUptime;
+#endif
     void (^finished)(NSError *) = ^(NSError *error) {
+#if TARGET_OS_SIMULATOR
+        if (error) traceError(stage, error);
+        else trace([NSString stringWithFormat:@"UMP %@ closed status=%ld", stage,
+            (long)UMPConsentInformation.sharedInstance.consentStatus]);
+        trace([NSString stringWithFormat:@"UMP completion main=%d elapsed_ms=%.0f", NSThread.isMainThread,
+            1000 * (NSProcessInfo.processInfo.systemUptime - began)]);
+#endif
         self->_consenting = NO;
         self->_consentReady = YES;
         [self send:error ? @"failed" : @"closed" details:@{@"placement":@"privacy"}];
@@ -339,6 +391,7 @@ static void trace(NSString *line) {
     [ads startWithCompletionHandler:^(GADInitializationStatus *status) {
         self->_initializing = NO;
         self->_initialized = YES;
+        trace(@"GMA initialized");
         [self preload];
     }];
 }
@@ -380,6 +433,7 @@ static void trace(NSString *line) {
             [self load:slot];
         });
     };
+    trace([@"request " stringByAppendingString:slot]);
     if ([slot isEqualToString:@"interstitial"])
         [GADInterstitialAd loadWithAdUnitID:unit(slot) request:[GADRequest request] completionHandler:receive];
     else [GADRewardedAd loadWithAdUnitID:unit(slot) request:[GADRequest request] completionHandler:receive];
@@ -481,8 +535,15 @@ static void trace(NSString *line) {
     ]];
     NSInteger pixels = (NSInteger)ceil(size.size.height * vc.view.window.screen.scale);
     [self send:@"banner" details:@{@"height":@(pixels)}];
+    trace(@"request banner");
     [_banner loadRequest:[GADRequest request]];
 }
+
+#if TARGET_OS_SIMULATOR
+- (void)bannerViewDidRecordImpression:(GADBannerView *)bannerView {
+    if (bannerView == _banner) trace(@"banner impression");
+}
+#endif
 
 - (void)bannerViewDidReceiveAd:(GADBannerView *)bannerView {
     if (bannerView != _banner) return;
