@@ -83,6 +83,19 @@ class ExactDeviceTest(unittest.TestCase):
             self.assertEqual(output.getvalue().strip().split("\t"),
                              ["iphone-17-pro", "iPhone 17 Pro", UDID, "27.2", "1206", "2622"])
 
+    def test_same_version_records_use_the_canonical_identifier_once(self):
+        record = self.inventory["runtimes"][0]
+        self.inventory["runtimes"] += [dict(record), dict(record, identifier=RUNTIME + "-other")]
+        self.ensure("iphone-17-pro-max")
+        self.ensure("iphone-17-pro-max")
+        self.assertEqual(self.creates(), [["xcrun", "simctl", "create", "iPhone 17 Pro Max", MAX_TYPE, RUNTIME]])
+
+    def test_noncanonical_record_never_substitutes(self):
+        self.inventory["runtimes"][0]["identifier"] += "-other"
+        with self.assertRaisesRegex(SystemExit, "available iOS 27.2"):
+            self.ensure()
+        self.assertEqual(self.creates(), [])
+
     def test_existing_device_is_read_only(self):
         self.inventory["devices"][RUNTIME].append({
             "name": "iPhone 17 Pro", "udid": UDID, "deviceTypeIdentifier": TYPE, "isAvailable": True,

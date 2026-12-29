@@ -28,9 +28,14 @@ def exact_device(inventory, model, version):
     runtimes = [item for item in inventory.get("runtimes", [])
                 if item.get("version") == version and item.get("isAvailable") is True
                 and item.get("identifier", "").startswith("com.apple.CoreSimulator.SimRuntime.iOS-")]
-    if len(runtimes) != 1:
-        raise SystemExit(f"Expected one available iOS {version} simulator runtime; found {len(runtimes)}.")
-    device_type, runtime = types[0]["identifier"], runtimes[0]["identifier"]
+    # simctl can expose more than one runtime record for the same SDK
+    # version. Its devices and create commands address the runtime by ID.
+    runtime = "com.apple.CoreSimulator.SimRuntime.iOS-" + version.replace(".", "-")
+    identifiers = {item["identifier"] for item in runtimes}
+    print(f"iOS {version} available runtime records={len(runtimes)} identifiers={sorted(identifiers)}")
+    if runtime not in identifiers:
+        raise SystemExit(f"Expected an available iOS {version} simulator runtime with ID {runtime}.")
+    device_type = types[0]["identifier"]
     named = [item for item in inventory.get("devices", {}).get(runtime, [])
              if item.get("name") == model and item.get("isAvailable") is True]
     if len(named) > 1 or any(item.get("deviceTypeIdentifier") != device_type for item in named):
@@ -71,6 +76,8 @@ def choose_devices(inventory_path, sdk):
             continue
         version = tuple(map(int, ios[1].split("-")))
         short_version = version[:len(limit)]
+        if sdk == "27.2" and version != limit:
+            continue
         if version[0] < 26 or short_version > limit:
             continue
         for item in items:
@@ -199,4 +206,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
