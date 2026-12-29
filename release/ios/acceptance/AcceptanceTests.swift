@@ -180,6 +180,11 @@ private struct GameScreen {
         // while reading a frame captured before the previous tap was drawn.
         var reads = 1
         while !matches(current) && (reads < 2 || Date() < deadline) {
+            if app.state == .notRunning {
+                evidence(current.screenshot, "unexpected-exit")
+                XCTFail("Application exited before " + description)
+                throw NSError(domain: "SonSigortaAcceptance", code: 1)
+            }
             reads += 1
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
             current = try read()

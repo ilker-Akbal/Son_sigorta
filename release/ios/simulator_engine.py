@@ -24,6 +24,33 @@ def architectures(path):
     return set(subprocess.check_output(["xcrun", "lipo", "-archs", path], text=True).split())
 
 
+def simulator_swift_flags(work):
+    # Godot #124919: Swift 6.4 crashes at SwiftUIApp.body before the game starts.
+    # Only SCons for the source-built arm64 simulator engine needs this frontend.
+    # Clang, SDK, Xcode, XCTest and the shipped device template stay unchanged.
+    sdk = subprocess.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"],
+                                  text=True).strip()
+    if sdk.split(".")[0] != "27":
+        return []
+    package = work / "swift.pkg"
+    release = "swift-6.3.3-RELEASE"
+    url = f"https://download.swift.org/{release.lower()}/xcode/{release}/{release}-osx.pkg"
+    subprocess.run(["curl", "--proto", "=https", "-fsSL", "--retry", "3", "--max-time", "360",
+                    "-o", package, url], check=True)
+    signature = subprocess.check_output(["pkgutil", "--check-signature", package], text=True)
+    if "1. Developer ID Installer: Swift Open Source (V9AUD2URP3)" not in signature:
+        raise RuntimeError("Unexpected Swift toolchain installer identity")
+    expanded = work / "toolchain"
+    subprocess.run(["pkgutil", "--expand-full", package, expanded], check=True)
+    package.unlink()
+    frontend, = expanded.glob("**/usr/bin/swift-frontend")
+    version = subprocess.check_output([frontend, "-version"], text=True, stderr=subprocess.STDOUT)
+    if "Swift version 6.3.3 " not in version:
+        raise RuntimeError("Unexpected simulator Swift frontend version")
+    print("Godot arm64 simulator frontend:", version.splitlines()[0], flush=True)
+    return [f"SWIFT_FRONTEND={frontend}"]
+
+
 def build_arm64(cache):
     if all((cache / name).is_file() for name in LIBRARIES.values()):
         return
@@ -45,7 +72,8 @@ def build_arm64(cache):
                         "-r", requirements], check=True)
         jobs = subprocess.check_output(["sysctl", "-n", "hw.logicalcpu"], text=True).strip()
         subprocess.run([env / "bin/scons", f"-j{jobs}", "platform=ios", "target=template_release",
-                        "arch=arm64", "ios_simulator=yes"], cwd=source, check=True)
+                        "arch=arm64", "ios_simulator=yes", *simulator_swift_flags(work)],
+                       cwd=source, check=True)
         cache.mkdir(parents=True, exist_ok=True)
         for name in LIBRARIES.values():
             archive = source / "bin" / name
