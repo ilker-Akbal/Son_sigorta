@@ -9,6 +9,8 @@ import subprocess
 import sys
 import zipfile
 
+from privacy import install_privacy_bundles
+
 HERE = Path(__file__).resolve().parent
 # https://github.com/googleads/swift-package-manager-google-mobile-ads/blob/13.13.0/Package.swift
 # https://github.com/googleads/swift-package-manager-google-user-messaging-platform/blob/3.1.0/Package.swift
@@ -150,41 +152,8 @@ def fetch(name, destination, simulator):
     return destination / (name + ".framework")
 
 
-def merge_manifest(root, manifest):
-    # Xcode sees the static slices through -F. Preserve the signed SDK archives
-    # untouched and include their declarations in the root privacy report.
-    if manifest.get("NSPrivacyTracking") or manifest.get("NSPrivacyTrackingDomains"):
-        raise ValueError("Review the tracking domains of the updated SDK")
-    for group, key, array in (("NSPrivacyAccessedAPITypes", "NSPrivacyAccessedAPIType", "NSPrivacyAccessedAPITypeReasons"),
-                              ("NSPrivacyCollectedDataTypes", "NSPrivacyCollectedDataType", "NSPrivacyCollectedDataTypePurposes")):
-        items = root.setdefault(group, [])
-        for entry in manifest.get(group, []):
-            existing = next((row for row in items if row[key] == entry[key]), None)
-            if not existing:
-                items.append(entry)
-                continue
-            existing[array] = sorted(set(existing[array] + entry[array]))
-            for field in ("NSPrivacyCollectedDataTypeLinked", "NSPrivacyCollectedDataTypeTracking"):
-                if entry.get(field):
-                    existing[field] = True
-
-
 def configure(project, frameworks, production):
-    manifest_path = project / "PrivacyInfo.xcprivacy"
-    privacy = plistlib.loads(manifest_path.read_bytes())
-    for framework in frameworks:
-        merge_manifest(privacy, plistlib.loads((framework / "PrivacyInfo.xcprivacy").read_bytes()))
-    # Preserve upstream declarations, including Google's DeviceID tracking
-    # flag. Runtime restrictions are separate from SDK capability disclosures.
-    # Stop for review if a new SDK starts declaring its own tracking domains.
-    if not any(row.get("NSPrivacyCollectedDataTypeTracking") and
-               row["NSPrivacyCollectedDataType"] == "NSPrivacyCollectedDataTypeDeviceID"
-               for row in privacy["NSPrivacyCollectedDataTypes"]):
-        raise ValueError("Google DeviceID declaration missing from the assembled manifest")
-    # Authorized ATT users can supply IDFA to Google's advertising SDK. Keep
-    # the app-level declaration consistent with the retained DeviceID record.
-    privacy["NSPrivacyTracking"] = True
-    manifest_path.write_bytes(plistlib.dumps(privacy))
+    install_privacy_bundles(project, frameworks)
     path = project / "SonSigorta/SonSigorta-Info.plist"
     info = plistlib.loads(path.read_bytes())
     # https://developers.google.com/admob/ios/quick-start

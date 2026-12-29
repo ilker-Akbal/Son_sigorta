@@ -131,6 +131,7 @@ PY
 "$godot" --headless --path "$stage" --export-release 'iOS RC2' "$xcode_dir/SonSigorta.ipa" 2>&1 | tee "$xcode_dir/export.log"
 project="$xcode_dir/SonSigorta.xcodeproj"
 test -d "$project"
+python3 -m unittest discover -s "$root/release/ios/ads" -p 'test_*.py'
 python3 "$root/release/ios/ads/prepare.py" "$xcode_dir" "$sdk" "$mode"
 bundle_id="com.sonsigorta.game"
 link_map="$xcode_dir/SonSigorta-LinkMap.txt"
@@ -182,6 +183,7 @@ plist_value() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist"; }
 [[ "$(plist_value UIDeviceFamily:0)" == 1 ]]
 test -z "$(plist_value UIDeviceFamily:1 2>/dev/null || true)"
 plutil -lint "$app/PrivacyInfo.xcprivacy"
+python3 "$root/release/ios/ads/privacy.py" "$xcode_dir" "$app"
 [[ "$(plist_value GADApplicationIdentifier)" == 'ca-app-pub-6107626869594815~5321381801' ]]
 if [[ "$mode" == archive || "$mode" == app-store ]]; then
     [[ "$(plist_value SonAdChannel)" == production ]]
@@ -251,6 +253,7 @@ PYOPTIONS
         ditto -x -k "$ipa" "$stage/verify"
         signed="$stage/verify/Payload/SonSigorta.app"
         codesign --verify --deep --strict "$signed"
+        python3 "$root/release/ios/ads/privacy.py" "$xcode_dir" "$signed"
         codesign -dv --verbose=4 "$signed" 2> "$stage/signature.txt"
         codesign -d --entitlements :- "$signed" > "$stage/signed-entitlements.plist" 2>/dev/null
         grep -Fxq "TeamIdentifier=$team" "$stage/signature.txt"
