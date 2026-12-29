@@ -1,5 +1,7 @@
 # Son Sigorta · Destek / Support
 
+[Türkçe destek](https://ilker-akbal.github.io/son-sigorta/tr/support/) · [Support in English](https://ilker-akbal.github.io/son-sigorta/en/support/)
+
 ## Türkçe
 
 Geliştirici ve hak sahibi: **İlker Akbal**.
@@ -13,7 +15,7 @@ Geliştirici ve hak sahibi: **İlker Akbal**.
 
 [Destek talebi aç](https://github.com/ilker-Akbal/Son_sigorta/issues/new) bağlantısı herkese açık bir sayfa açar. Sorunu, uygulama sürümünü, cihaz modelini, dilini ve yaklaşık zamanı yaz. Kişisel bilgi, hesap adı, makbuz, kayıt dosyası veya ödeme bilgisi paylaşma. Apple ödeme desteği için [Apple’ın özel destek sayfasını](https://reportaproblem.apple.com/) kullan.
 
-[Gizlilik](PRIVACY.md)
+[Gizlilik](https://ilker-akbal.github.io/son-sigorta/tr/privacy/)
 
 ## English
 
@@ -28,4 +30,4 @@ For private support, email **[ilkerakbal2@gmail.com](mailto:ilkerakbal2@gmail.co
 
 [Open a support request](https://github.com/ilker-Akbal/Son_sigorta/issues/new) on our public issue tracker. Include the problem, app version, device model, language and approximate time. Never post personal information, account names, receipts, save files or payment details. For Apple billing issues use [Apple’s private support page](https://reportaproblem.apple.com/).
 
-[Privacy](PRIVACY.md)
+[Privacy](https://ilker-akbal.github.io/son-sigorta/en/privacy/)
