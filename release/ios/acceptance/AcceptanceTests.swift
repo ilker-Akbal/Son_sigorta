@@ -32,6 +32,7 @@ private struct Frame {
 @MainActor
 private final class PrivacyProof {
     var refusalTapped = false
+    var formCleared = false
     var attTapped = false
     var language = ""
 }
@@ -84,24 +85,28 @@ private struct GameScreen {
         XCTAssertEqual(language, privacy.language, "Unexpected UMP language")
         app.coordinate(withNormalizedOffset: CGVector(dx: controls.refusal.x, dy: controls.refusal.y)).tap()
 
-        let deadline = Date(timeIntervalSinceNow: 30)
+        privacy.refusalTapped = true
+        print("Tapped UMP refusal [\(privacy.language)]")
+        // Never retap an old frame. On slow simulators the first post-tap
+        // screenshot can still contain the form, even when ATT opens next.
+        let deadline = Date(timeIntervalSinceNow: 105)
         var current = frame
         var reads = 0
         var absentFrames = 0
         // Require both controls to be absent in two consecutive frames. A
         // single OCR miss does not establish the first-launch refusal proof.
-        while reads < 2 || Date() < deadline {
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.25))
+        while reads < 4 || Date() < deadline {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.5))
+            dismissTrackingIfPresent()
             current = try captureFrame()
             reads += 1
             let refusal = current.find(controls.refusal.text, in: 0.40...0.98)
             let options = current.find(controls.options.text, in: 0.40...0.98)
             absentFrames = refusal == nil && options == nil ? absentFrames + 1 : 0
             if absentFrames == 2 {
-                // Only record the UI action. The runner separately requires
-                // successful UMP completion and an ATT decision in the native trace.
-                privacy.refusalTapped = true
-                print("Tapped UMP refusal [\(privacy.language)]")
+                // This is a UI transition only. Require the UMP callback and
+                // eligibility check independently in the native trace.
+                privacy.formCleared = true
                 evidence(current.screenshot, "ump-after-tap")
                 return current
             }
@@ -120,6 +125,7 @@ private struct GameScreen {
             evidence(current.screenshot, "ump-unconfirmed")
             XCTFail("No pair of visible localized UMP controls followed by a refusal tap")
         }
+        XCTAssertTrue(privacy.formCleared, "Refusal tapped but the UMP UI did not clear")
         let limit = Date(timeIntervalSinceNow: 25)
         while !privacy.attTapped && Date() < limit {
             dismissTrackingIfPresent()
